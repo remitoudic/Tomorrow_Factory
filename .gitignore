@@ -1,0 +1,15 @@
+.DS_Store
+factory.config.env
+.env
+.env.*
+!.env.example
+!factory.config.example.env
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+node_modules/
+reports/
+screenshots/
+*.pdf
+.worktrees/

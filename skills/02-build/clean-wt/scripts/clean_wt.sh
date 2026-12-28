@@ -1,0 +1,338 @@
+#!/usr/bin/env bash
+# Remove merged git worktrees, leftover state directories, and merged local
+# feature branches using settings from factory.config.env.
+#
+#   clean_wt.sh [--dry-run] [--apply] [--repo <path>] [id ...]
+#
+# Defaults to --dry-run unless --apply is passed.
+# Fail-closed: never removes the main checkout, open PRs, unmerged branches,
+# or worktrees holding uncommitted product changes.
+# Compatible with macOS bash 3.2.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+FACTORY_ENV_SH=""
+for candidate in \
+  "$SCRIPT_DIR/../../../../scripts/factory_env.sh" \
+  "$SCRIPT_DIR/../../../scripts/factory_env.sh"; do
+  if [ -f "$candidate" ]; then
+    FACTORY_ENV_SH="$candidate"
+    break
+  fi
+done
+
+if [ -n "$FACTORY_ENV_SH" ]; then
+  # shellcheck disable=SC1090
+  . "$FACTORY_ENV_SH"
+else
+  factory_say() { printf '%s\n' "$*"; }
+  factory_warn() { printf 'WARN: %s\n' "$*" >&2; }
+  factory_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+  factory_load_env() {
+    local r="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+    export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
+    export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
+    export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
+    export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
+    export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
+  }
+fi
+
+APPLY=0
+REPO_ARG=""
+ONLY_IDS=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) APPLY=0 ;;
+    --apply) APPLY=1 ;;
+    --repo)
+      shift
+      [ $# -gt 0 ] || factory_die "--repo requires a directory path"
+      REPO_ARG="$1"
+      ;;
+    -h|--help)
+      sed -n '2,10p' "$0"
+      exit 0
+      ;;
+    -*) factory_die "unknown flag: $1" ;;
+    *) ONLY_IDS="${ONLY_IDS}${ONLY_IDS:+$'\n'}$1" ;;
+  esac
+  shift
+done
+
+command -v git >/dev/null 2>&1 || factory_die "git is required"
+
+factory_load_env "$REPO_ARG"
+MAIN_DIR="$FACTORY_MAIN_REPO"
+[ -d "$MAIN_DIR/.git" ] || [ -f "$MAIN_DIR/.git" ] || factory_die "git checkout not found: $MAIN_DIR"
+
+case "$FACTORY_WORKTREE_ROOT" in
+  /*) WT_PARENT="$FACTORY_WORKTREE_ROOT" ;;
+  *) WT_PARENT="$(cd "$MAIN_DIR" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
+esac
+
+id_wanted() {
+  local id="$1" line
+  [ -n "$ONLY_IDS" ] || return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "$line" = "$id" ] && return 0
+  done <<EOF
+$ONLY_IDS
+EOF
+  return 1
+}
+
+line_in_list() {
+  local needle="$1" list="$2" line
+  [ -n "$needle" ] || return 1
+  [ -n "$list" ] || return 1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    [ "$line" = "$needle" ] && return 0
+  done <<EOF
+$list
+EOF
+  return 1
+}
+
+is_artefact_path() {
+  local p="$1"
+  case "$p" in
+    tests/e2e/test-results/*|tests/e2e/test-results) return 0 ;;
+    tests/e2e/playwright-report/*|tests/e2e/playwright-report) return 0 ;;
+    playwright-report/*|playwright-report) return 0 ;;
+    test-results/*|test-results) return 0 ;;
+    reports/*|reports|screenshots/*|screenshots) return 0 ;;
+    *.log|.env) return 0 ;;
+  esac
+  return 1
+}
+
+worktree_dirty_kind() {
+  local wt="$1" line path kind="clean"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    path="${line#???}"
+    path="${path# }"
+    case "$path" in
+      *" -> "*) path="${path##* -> }" ;;
+    esac
+    if is_artefact_path "$path"; then
+      [ "$kind" = "clean" ] && kind="artefacts"
+    else
+      printf 'dirty'
+      return 0
+    fi
+  done <<EOF
+$(git -C "$wt" status --porcelain 2>/dev/null || echo '?? unknown')
+EOF
+  printf '%s' "$kind"
+}
+
+pr_state_for_branch() {
+  local repo_dir="$1" br="$2" json
+  if ! command -v gh >/dev/null 2>&1; then
+    printf 'NONE\t\t'
+    return 0
+  fi
+  json="$(cd "$repo_dir" && gh pr list --head "$br" --state all --limit 20 \
+    --json number,state,url 2>/dev/null || true)"
+  [ -n "$json" ] || { printf 'NONE\t\t'; return 0; }
+  printf '%s' "$json" | /usr/bin/python3 -c '
+import json, sys
+try:
+    rows = json.load(sys.stdin)
+except Exception:
+    print("NONE\t\t")
+    raise SystemExit(0)
+if not rows:
+    print("NONE\t\t")
+    raise SystemExit(0)
+open_rows = [r for r in rows if r.get("state") == "OPEN"]
+merged = [r for r in rows if r.get("state") == "MERGED"]
+pick = (open_rows or merged or rows)[0]
+print("%s\t%s\t%s" % (pick.get("state") or "NONE", pick.get("number") or "", pick.get("url") or ""))
+'
+}
+
+compose_working_dir() {
+  [ -n "${FACTORY_COMPOSE_PROJECT:-}" ] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  docker ps --filter "label=com.docker.compose.project=${FACTORY_COMPOSE_PROJECT}" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -n 1 || true
+}
+
+factory_say "=== clean_wt.sh ($([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)) ==="
+factory_say "  repo: $MAIN_DIR (prefix=${FACTORY_WORKTREE_PREFIX}-*, base=${FACTORY_DEFAULT_BRANCH})"
+
+MERGE_TARGET="$FACTORY_DEFAULT_BRANCH"
+if git -C "$MAIN_DIR" remote get-url origin >/dev/null 2>&1; then
+  if git -C "$MAIN_DIR" fetch origin --quiet 2>/dev/null; then
+    if git -C "$MAIN_DIR" rev-parse --verify "origin/${FACTORY_DEFAULT_BRANCH}" >/dev/null 2>&1; then
+      MERGE_TARGET="origin/${FACTORY_DEFAULT_BRANCH}"
+    fi
+  else
+    factory_warn "git fetch origin failed; checking against local branch ${FACTORY_DEFAULT_BRANCH}"
+  fi
+fi
+
+REMOVE_WTS=""
+REMOVE_META=""
+KEEP_LINES=""
+REBUILD_STACK=0
+COMPOSE_DIR="$(compose_working_dir)"
+
+classify_worktree() {
+  local wt="$1" id="$2"
+  local br dirty pr_line pr_state pr_num pr_url reason
+  id_wanted "$id" || return 0
+  [ -d "$wt" ] || return 0
+
+  br="$(git -C "$wt" branch --show-current 2>/dev/null || true)"
+  dirty="$(worktree_dirty_kind "$wt")"
+  pr_line="$(pr_state_for_branch "$MAIN_DIR" "$br")"
+  pr_state="${pr_line%%$'\t'*}"
+  pr_num="$(printf '%s' "$pr_line" | awk -F'\t' '{print $2}')"
+  pr_url="$(printf '%s' "$pr_line" | awk -F'\t' '{print $3}')"
+
+  reason=""
+  if [ -z "$br" ]; then
+    reason="detached HEAD"
+  elif [ "$pr_state" = "OPEN" ]; then
+    reason="PR #$pr_num still open"
+  elif [ "$pr_state" != "MERGED" ]; then
+    if git -C "$MAIN_DIR" merge-base --is-ancestor "$br" "$MERGE_TARGET" 2>/dev/null; then
+      pr_state="MERGED"
+    else
+      reason="not merged into $MERGE_TARGET"
+    fi
+  fi
+
+  if [ -z "$reason" ] && [ "$dirty" = "dirty" ]; then
+    reason="uncommitted product changes"
+  fi
+
+  if [ -n "$reason" ]; then
+    KEEP_LINES="${KEEP_LINES}${KEEP_LINES:+$'\n'}KEEP $wt ($br): $reason"
+    return 0
+  fi
+
+  REMOVE_WTS="${REMOVE_WTS}${REMOVE_WTS:+$'\n'}$wt"
+  REMOVE_META="${REMOVE_META}${REMOVE_META:+$'\n'}$wt|$id|$br|$dirty|$pr_num|$pr_url"
+  if [ -n "$COMPOSE_DIR" ] && [ "$COMPOSE_DIR" = "$wt" ]; then
+    REBUILD_STACK=1
+  fi
+}
+
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  [ "$path" = "$MAIN_DIR" ] && continue
+  base="$(basename "$path")"
+  case "$base" in
+    "${FACTORY_WORKTREE_PREFIX}-"*)
+      id="${base#${FACTORY_WORKTREE_PREFIX}-}"
+      classify_worktree "$path" "$id"
+      ;;
+  esac
+done <<EOF
+$(git -C "$MAIN_DIR" worktree list --porcelain | awk '/^worktree /{print $2}')
+EOF
+
+while IFS= read -r line; do
+  [ -n "$line" ] && factory_say "  $line"
+done <<EOF
+$KEEP_LINES
+EOF
+
+if [ -z "$REMOVE_WTS" ]; then
+  factory_say "  no merged worktrees to remove"
+else
+  while IFS='|' read -r wt id br dirty pr_num pr_url; do
+    [ -n "$wt" ] || continue
+    extra=""
+    [ "$dirty" = "artefacts" ] && extra=" (force: leftover test artefacts)"
+    if [ -n "$pr_num" ]; then
+      factory_say "  REMOVE $wt  branch=$br  PR #$pr_num$extra"
+    else
+      factory_say "  REMOVE $wt  branch=$br$extra"
+    fi
+  done <<EOF
+$REMOVE_META
+EOF
+fi
+
+LIVE_IDS=""
+for wt in "$WT_PARENT"/"${FACTORY_WORKTREE_PREFIX}"-*; do
+  [ -d "$wt" ] || continue
+  line_in_list "$wt" "$REMOVE_WTS" && continue
+  id="$(basename "$wt")"
+  id="${id#${FACTORY_WORKTREE_PREFIX}-}"
+  LIVE_IDS="${LIVE_IDS}${LIVE_IDS:+$'\n'}$id"
+done
+
+if [ -d "$FACTORY_STATE_ROOT" ]; then
+  for cache_entry in "$FACTORY_STATE_ROOT"/*; do
+    [ -e "$cache_entry" ] || continue
+    base="$(basename "$cache_entry")"
+    case "$base" in .* ) continue ;; esac
+    id_wanted "$base" || continue
+    line_in_list "$base" "$LIVE_IDS" && continue
+    factory_say "  REMOVE cache $cache_entry"
+  done
+fi
+
+if [ "$REBUILD_STACK" = 1 ]; then
+  factory_say "  REBUILD shared stack from $MAIN_DIR (compose mounted on removed worktree)"
+fi
+
+if [ "$APPLY" != 1 ]; then
+  factory_say "--- dry-run only; re-run with --apply to remove ---"
+  exit 0
+fi
+
+if [ "$REBUILD_STACK" = 1 ]; then
+  if [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
+    (cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
+    factory_say "rebuilt shared stack from $MAIN_DIR"
+  fi
+fi
+
+while IFS='|' read -r wt id br dirty pr_num pr_url; do
+  [ -n "$wt" ] || continue
+  if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
+    "${FACTORY_WT_DOWN_SCRIPT}" "$id" --purge || true
+  fi
+  if [ "$dirty" = "artefacts" ]; then
+    git -C "$MAIN_DIR" worktree remove --force "$wt"
+  else
+    git -C "$MAIN_DIR" worktree remove "$wt" || git -C "$MAIN_DIR" worktree remove --force "$wt"
+  fi
+  factory_say "removed worktree $wt"
+
+  if [ -n "$br" ] && [ "$br" != "$FACTORY_DEFAULT_BRANCH" ]; then
+    if git -C "$MAIN_DIR" branch -D "$br" >/dev/null 2>&1; then
+      factory_say "deleted local branch $br"
+    fi
+  fi
+done <<EOF
+$REMOVE_META
+EOF
+
+if [ -d "$FACTORY_STATE_ROOT" ]; then
+  for cache_entry in "$FACTORY_STATE_ROOT"/*; do
+    [ -e "$cache_entry" ] || continue
+    base="$(basename "$cache_entry")"
+    case "$base" in .* ) continue ;; esac
+    id_wanted "$base" || continue
+    line_in_list "$base" "$LIVE_IDS" && continue
+    rm -rf "$cache_entry"
+    factory_say "removed cache $cache_entry"
+  done
+fi
+
+git -C "$MAIN_DIR" worktree prune
+factory_say "--- remaining worktrees ---"
+git -C "$MAIN_DIR" worktree list
+factory_say "DONE"

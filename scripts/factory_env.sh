@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Shared environment loader for Remus007_Code_Factory scripts.
+# Compatible with macOS bash 3.2. Intended to be sourced by factory scripts.
+
+factory_say() {
+  printf '%s\n' "$*"
+}
+
+factory_warn() {
+  printf 'WARN: %s\n' "$*" >&2
+}
+
+factory_die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+factory_resolve_main_repo() {
+  local hint="${1:-}"
+  if [ -n "$hint" ] && [ -d "$hint" ]; then
+    (cd "$hint" && pwd)
+    return 0
+  fi
+  if [ -n "${FACTORY_MAIN_REPO:-}" ] && [ -d "${FACTORY_MAIN_REPO}" ]; then
+    (cd "${FACTORY_MAIN_REPO}" && pwd)
+    return 0
+  fi
+  if git rev-parse --show-toplevel >/dev/null 2>&1; then
+    local common_dir
+    common_dir="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+    if [ -n "$common_dir" ] && [ "$common_dir" != ".git" ] && [ -d "$common_dir" ]; then
+      (cd "$common_dir/.." && pwd)
+      return 0
+    fi
+    git rev-parse --show-toplevel
+    return 0
+  fi
+  pwd
+}
+
+factory_load_env() {
+  local repo_dir="${1:-}"
+  local cfg_file=""
+
+  if [ -z "$repo_dir" ]; then
+    repo_dir="$(factory_resolve_main_repo)"
+  fi
+
+  if [ -n "${FACTORY_CONFIG_FILE:-}" ] && [ -f "${FACTORY_CONFIG_FILE}" ]; then
+    cfg_file="${FACTORY_CONFIG_FILE}"
+  elif [ -f "${repo_dir}/factory.config.env" ]; then
+    cfg_file="${repo_dir}/factory.config.env"
+  fi
+
+  if [ -n "$cfg_file" ]; then
+    local line key val
+    while IFS= read -r line || [ -n "$line" ]; do
+      line="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+      case "$line" in
+        ""|\#*) continue ;;
+        export\ *) line="${line#export }" ;;
+      esac
+      case "$line" in
+        *=*)
+          key="${line%%=*}"
+          val="${line#*=}"
+          key="$(printf '%s' "$key" | sed -e 's/[[:space:]]*$//')"
+          case "$key" in
+            [A-Za-z_][A-Za-z0-9_]*) ;;
+            *) continue ;;
+          esac
+          # Strip matching surrounding quotes
+          case "$val" in
+            \"*\") val="${val#\"}"; val="${val%\"}" ;;
+            \'*\') val="${val#\'}"; val="${val%\'}" ;;
+          esac
+          # Preserve explicit environment overrides
+          if eval "[ -z \"\${$key+x}\" ]"; then
+            export "$key=$val"
+          fi
+          ;;
+      esac
+    done < "$cfg_file"
+  fi
+
+  export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$repo_dir}"
+  export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
+  export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
+  export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
+  export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
+  export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
+  export FACTORY_REPORT_LOCALE="${FACTORY_REPORT_LOCALE:-en}"
+}

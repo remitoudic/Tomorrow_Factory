@@ -1,0 +1,112 @@
+name: Remus007_Code_Factory
+version: 0.1.0
+license: MIT
+config_template: factory.config.example.env
+sync_script: sync_skills.sh
+sanitization_script: scripts/verify_sanitized.sh
+
+stages:
+  - id: 01-intake
+    path: skills/01-intake
+    description: Stress-test requirements, triage issues, gate acceptance criteria, and write specs.
+    skills:
+      - name: grilling
+        path: skills/01-intake/grilling
+        role: Multi-round design-tree interview to resolve ambiguities before building.
+      - name: create-issue-gate
+        path: skills/01-intake/create-issue-gate
+        role: Enforces strict acceptance-criteria gating before an issue enters execution.
+      - name: issues
+        path: skills/01-intake/issues
+        role: Interactive GitHub issue creation, listing, and inspection via gh CLI.
+      - name: github-issue-creator
+        path: skills/01-intake/github-issue-creator
+        role: Converts logs, screenshots, and notes into structured bug reports.
+      - name: issue-description
+        path: skills/01-intake/issue-description
+        role: Generates 4-section feature specifications in docs/features/.
+      - name: prepare-todo
+        path: skills/01-intake/prepare-todo
+        role: Converts GitHub Project TODO tickets into docs/features/ specs on a branch.
+      - name: team-collaboration-issue
+        path: skills/01-intake/team-collaboration-issue
+        role: Structured issue triage, root-cause analysis, and collaborative PR playbook.
+
+  - id: 02-build
+    path: skills/02-build
+    description: Implement specifications in isolated git worktrees and clean up merged environments.
+    skills:
+      - name: issue-implementation
+        path: skills/02-build/issue-implementation
+        role: Implements a feature spec in an isolated worktree, tests, and opens a PR.
+      - name: clean-wt
+        path: skills/02-build/clean-wt
+        role: Removes merged worktrees, orphan databases/containers, and stale branches.
+
+  - id: 03-verify
+    path: skills/03-verify
+    description: Run deterministic validation gates, visual QA, and self-healing E2E loops.
+    skills:
+      - name: no-mistakes
+        path: skills/03-verify/no-mistakes
+        role: Multi-gate validation pipeline covering review, tests, lint, docs, and CI.
+      - name: issue-testing
+        path: skills/03-verify/issue-testing
+        role: Executes Playwright manual checks, generates PDF/Markdown proof, and reports on GitHub.
+      - name: run-e2e-local
+        path: skills/03-verify/run-e2e-local
+        role: Runs the local E2E suite in an isolated worktree and fixes failures until green.
+      - name: run-e2e-remote
+        path: skills/03-verify/run-e2e-remote
+        role: Executes unattended remote E2E auto-fix and verification loops over SSH.
+
+  - id: 04-ship
+    path: skills/04-ship
+    description: Orchestrate end-to-end delivery from issue to verified merge and deployment.
+    skills:
+      - name: issue-solving
+        path: skills/04-ship/issue-solving
+        role: End-to-end orchestrator combining spec, worktree build, E2E, and visual QA.
+      - name: issue-shipping
+        path: skills/04-ship/issue-shipping
+        role: Wraps issue-solving with merge-readiness gating, squash-merge, and deploy tracking.
+
+aliases:
+  grill-me: grilling
+  prepare_todo: prepare-todo
+  issue-implementing: issue-implementation
+  clean_wt: clean-wt
+
+roadmap_gaps:
+  - id: TODO-01
+    path: TODO/01-security-and-secrets-gate.md
+    status: todo
+    title: Security & Secrets Gate
+  - id: TODO-02
+    path: TODO/02-adversarial-code-review-gate.md
+    status: todo
+    title: Adversarial Code Review Gate
+  - id: TODO-03
+    path: TODO/03-repo-onboarding-and-ci-bootstrap.md
+    status: todo
+    title: Repo Onboarding & CI Bootstrap
+  - id: TODO-04
+    path: TODO/04-post-deploy-observability-and-rollback.md
+    status: todo
+    title: Post-Deploy Observability & Rollback
+  - id: TODO-05
+    path: TODO/05-factory-metrics-cost-and-evals.md
+    status: todo
+    title: Factory Metrics, Cost & Evals
+  - id: TODO-06
+    path: TODO/06-dependency-and-tech-debt-maintenance.md
+    status: todo
+    title: Dependency & Tech-Debt Maintenance
+  - id: TODO-07
+    path: TODO/07-multi-agent-swarm-scheduler.md
+    status: todo
+    title: Multi-Agent Swarm Scheduler
+  - id: TODO-08
+    path: TODO/08-factory-memory-and-adrs.md
+    status: todo
+    title: Factory Memory & ADRs

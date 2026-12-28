@@ -1,0 +1,7 @@
+# Known pre-existing E2E failures confirmed on the default branch.
+# Format (one rule per line; comments start with #):
+#   <spec-file> :: <test-title-substring>
+#   <spec-file>
+#
+# Prefer `<spec-file> :: <test-title-substring>` so unrelated regressions in
+# the same spec file are still caught as NEW failures.

@@ -1,0 +1,120 @@
+---
+name: issue-solving
+argument-hint: <issue-number>
+description: >-
+  End-to-end autonomous resolution of a GitHub issue combining /issue-description,
+  /issue-implementation, and /issue-testing. Writes the feature specification in
+  docs/features/, creates an isolated worktree branch, implements the code, runs
+  automated tests, opens a pull request, verifies mergeability, executes manual
+  verification checks with screenshots and PDF generation, and posts the report
+  on the GitHub issue. Logs progress at every phase.
+---
+
+# Issue Solving (`issue-solving`)
+
+Take one GitHub issue from problem statement to a verified pull request with screenshot proof on the issue. Combines `/issue-description`, `/issue-implementation`, and `/issue-testing`.
+
+All project-specific paths, branches, and test commands come from `factory.config.env` (see `factory.config.example.env`). `$SK` below refers to `skills/04-ship/issue-solving`.
+
+## 0. Issue Selection & Resume Detection
+
+- **If no issue number is given:** run `gh issue list --state open` and `git worktree list`, then ask in one line which issue to take (prioritizing open issues without an active worktree). Never guess an issue.
+- **Always inspect state first:**
+  ```bash
+  $SK/scripts/wt_state.sh <id>
+  ```
+  `wt_state.sh` prints `NEXT=<phase1|phase2-implement|phase2-pr|phase3|phase3-push|phase3-post|done>` so resumed runs pick up at the first missing deliverable:
+  - `phase1`: start at Phase 1.
+  - `phase2-implement` / `phase2-pr`: spec exists; implement or finish tests and open the PR.
+  - `phase3`: PR exists; run manual checks, commit report, and post comment.
+  - `phase3-push`: report committed locally; push and run `post_report.sh`.
+  - `phase3-post`: report pushed; run `post_report.sh`.
+  - `done`: all deliverables exist (for review feedback on an open PR, follow **Follow-up round**).
+- Post the launch roadmap from `$SK/references/templates.md` with the detected resume state.
+
+## Mandatory Deliverables
+
+A run is complete only when all three exist (never push directly to `${FACTORY_DEFAULT_BRANCH:-main}` or `production`):
+
+1. **Pull request** from `feat/<id>-<short-title>` (or `fix/<id>-<short-title>`). Diff includes `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md`, implementation, unit/integration tests, and a passing E2E spec `tests/e2e/issue_<id>_<slug>.spec.ts` (unless marked `Not applicable:` with reason).
+2. **Verification report** committed and pushed to the feature branch in `docs/testing/issue_<id>_manual_checks/`: `issue-<id>.pdf`, screenshots (`step*.png`), and `report.md`. Scratch files (`cases.json`, `pages.json`, `*.png.txt`, `failure.*`) stay in `$WT_LOG_DIR`, never in git.
+3. **GitHub issue comment** containing `report.md` and attached screenshots normalized to `width="420"` (desktop) / `width="390"` (mobile) via `post_report.sh`.
+
+If any manual check fails in Phase 3, commit and push the failed report to the branch, **skip posting the issue comment**, and report the failure. Never email reports or alter GitHub issue open/closed status.
+
+## Worktree & Isolated Stack
+
+Every task runs in `${FACTORY_WORKTREE_ROOT:-..}/${FACTORY_WORKTREE_PREFIX:-wt}-<id>`, never in the main checkout:
+
+```bash
+$SK/scripts/wt_up.sh <id> <short-title> --worktree-only [--prefix fix]   # Phase 1
+$SK/scripts/wt_up.sh <id> [<short-title>] [--prefix fix]                # Phase 2+
+source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
+```
+
+- `--worktree-only`: creates/reuses the worktree and symlinks `node_modules` if present without starting services.
+- `--restart`: restarts the worktree stack after backend/worker edits.
+- `$SK/scripts/wt_down.sh <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
+
+## Phase 1: Description (`/issue-description`)
+
+1. Inspect `gh issue view <id> --json title,body,comments` and linked docs/code. Separate stated facts from `Inferred:` causes and redact secrets/PII.
+2. Write `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md` **inside the worktree** following the 4-section contract (`1. Problem`, `2. Solution proposed`, `3. Implementation plan`, `4. Testing strategy` with `Manual testing`, `Unit tests`, `Integration tests`, `End-to-end tests`).
+3. If **Open choices** exist, post the pause template and stop. Otherwise post `Phase 1 Complete` and continue.
+
+## Phase 2: Implementation & Pull Request (`/issue-implementation`)
+
+1. Start the isolated stack (`$SK/scripts/wt_up.sh <id>` and source its `env` file). Implement strictly what the specification defines.
+2. Run lint and unit/integration checks:
+   ```bash
+   $SK/scripts/wt_test.sh <id>
+   ```
+3. Write and run the mandatory E2E spec (`tests/e2e/issue_<id>_<slug>.spec.ts`), or mark `#### End-to-end tests` as `Not applicable:` with a reason:
+   ```bash
+   $SK/scripts/wt_e2e.sh <id> --spec issue_<id>_<slug>.spec.ts
+   ```
+   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$SK/references/known_failures.txt` (exits 0 only when `NEW: 0`).
+4. Run preflight checks before committing and after opening the PR:
+   ```bash
+   $SK/scripts/wt_preflight.sh <id> --fix
+   git push -u origin <branch>
+   gh pr create --title "feat(<scope>): <summary>" --body "## Summary\n...\n\nReference: Issue #<id>"
+   $SK/scripts/wt_preflight.sh <id> --pr <pr-number>
+   ```
+   Zero AI/agent trailers and zero auto-closing keywords (`Closes`/`Fixes`/`Resolves`).
+5. Verify `gh pr view --json mergeable`; rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, re-test, and `--force-with-lease` if behind or `CONFLICTING`. Post `Phase 2 Complete`.
+
+## Phase 3: Visual Testing & Reporting (`/issue-testing`)
+
+1. Prepare and run `#### Manual testing` steps against `$BASE_URL` / `$FACTORY_APP_URL` (using `skills/03-verify/issue-testing/scripts/ui_checks.template.mjs`), saving screenshots in `docs/testing/issue_<id>_manual_checks/` and `pages.json` in `$WT_LOG_DIR`.
+2. Judge each screenshot, fill in `Passed.` / `Failed.` notes in `$WT_LOG_DIR/pages.json`, and build the PDF + `report.md`:
+   ```bash
+   python3 skills/03-verify/issue-testing/scripts/build_pdf.py \
+     --write-report "docs/testing/issue_<id>_manual_checks/report.md" \
+     < "$WT_LOG_DIR/pages.json"
+   ```
+3. Run `wt_preflight.sh <id>`, commit `docs/testing/issue_<id>_manual_checks/`, and push.
+4. If all steps passed, post the issue comment via bash:
+   ```bash
+   $SK/scripts/post_report.sh <id> "docs/testing/issue_<id>_manual_checks"
+   ```
+   If any step failed, skip `post_report.sh`, run `$SK/scripts/wt_down.sh <id>`, and post `Phase 3 Failed`.
+5. Run `$SK/scripts/wt_down.sh <id>` and post `Phase 3 Complete` plus the cleanup reminder.
+
+## Follow-Up Round (Review Feedback on an Open PR)
+
+1. Restart the worktree stack (`wt_up.sh <id> --restart`), apply fixes in the worktree, and update the spec if behavior changed.
+2. Re-run `wt_test.sh`, `wt_e2e.sh`, and `wt_preflight.sh <id> --fix`, then commit and push.
+3. Re-run affected manual checks, rebuild the PDF + `report.md`, commit, push, and run `post_report.sh <id> <outDir> --update`.
+
+## Worktree Cleanup Reminder
+
+Always end with this reminder (never delete a worktree before its PR is merged):
+
+```markdown
+> **Reminder:** after PR [#<pr-number>](<pr-url>) is merged, clean up:
+> `skills/04-ship/issue-solving/scripts/wt_down.sh <id> --purge`
+> `git worktree remove <worktree-path>`
+> `git branch -D feat/<id>-<short-title>`
+> Or run: `skills/02-build/clean-wt/scripts/clean_wt.sh --apply` (`--dry-run` to preview)
+```

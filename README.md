@@ -1,61 +1,167 @@
 # Remus007_Code_Factory
 
-A modular, config-driven **Agentic Code Factory** — structured coding-agent skills, isolated git worktree workflows, self-healing QA gates, and an explicit architectural roadmap for autonomous software delivery.
+**An assembly line for software, where AI assistants do the work and checks along the way control the quality.**
+
+You describe what you need: a new feature, or a bug to fix. The factory helps turn that request into a clear plan, builds it, tests it, and prepares it for release. People set the goals and make the important decisions.
+
+> **New here?** The first half of this page needs no technical knowledge. To install the factory, go to [Setup for developers](#setup-for-developers).
 
 ---
 
-## What Is a Code Factory?
-
-A **Code Factory** (also called an *agentic software factory*) is a repeatable, stage-gated **assembly line for shipping software** in which AI coding agents execute well-defined engineering stages instead of ad-hoc chat prompts.
-
-Four properties turn a collection of prompts into a true factory:
-
-1. **Contract-Driven Stages** — Each stage produces a structured artifact consumed by the next stage (an acceptance-gated issue → a 4-section feature spec → an isolated git worktree and PR → automated & visual verification → merge and release).
-2. **Isolation & Concurrency** — Every task executes in its own dedicated git worktree and isolated runtime stack so multiple agents can build, test, and verify features in parallel without stepping on each other.
-3. **Deterministic Quality Gates** — Static analysis, unit/integration tests, Playwright E2E self-healing loops, visual UI checks, and sanitization scanners block defects before a human ever needs to review.
-4. **Closed-Loop Evolution** — Production telemetry, review findings, and factory metrics feed back into new issues, sharper skills, and automated maintenance.
+## How It Works
 
 ```mermaid
 flowchart LR
-    H["Human / Backlog"] --> S1["01-intake (Triage & Spec)"]
-    S1 --> S2["02-build (Isolated Worktree)"]
-    S2 --> S3["03-verify (Tests, E2E & Visual QA)"]
-    S3 --> S4["04-ship (PR, Merge & Deploy)"]
-    S4 -. "Planned in TODO/" .-> S5["Observe, Measure & Learn"]
-    S5 -. "Feedback Loop" .-> H
+    A(["Your idea<br/>or bug"])
+    B["<b>1. Plan</b><br/>Agree on<br/>what to do"]
+    C["<b>2. Build</b><br/>Write<br/>the code"]
+    D["<b>3. Check</b><br/>Test that<br/>it works"]
+    E["<b>4. Release</b><br/>When you<br/>ask for it"]
+    F(["Change<br/>is live"])
+
+    A --> B --> C --> D
+    D -->|"Works"| E --> F
+    D -.->|"Needs a fix"| C
+
+    classDef person fill:#fff3cd,stroke:#b58900,color:#222
+    classDef step fill:#dbeafe,stroke:#2563eb,color:#222
+    classDef done fill:#d1fae5,stroke:#047857,color:#222
+    class A person
+    class B,C,D,E step
+    class F done
 ```
 
----
-
-## Pipeline Stages & Skill Inventory (15 Skills)
-
-All skills live under `skills/<stage>/<skill-name>/` and are decoupled from any specific project via [`factory.config.example.env`](./factory.config.example.env).
-
-| Stage | Purpose | Skills |
+| Step | What happens | What you get |
 |---|---|---|
-| **01-intake** | Stress-test ideas, enforce acceptance criteria, triage issues, and write feature specs | `grilling`, `create-issue-gate`, `issues`, `github-issue-creator`, `issue-description`, `prepare-todo`, `team-collaboration-issue` |
-| **02-build** | Implement specs in isolated git worktrees and clean up merged environments | `issue-implementation`, `clean-wt` |
-| **03-verify** | Run validation gates, capture visual Playwright proof, and run local/remote E2E self-healing loops | `no-mistakes`, `issue-testing`, `run-e2e-local`, `run-e2e-remote` |
-| **04-ship** | Orchestrate end-to-end delivery from issue to PR, merge gating, and deployment tracking | `issue-solving`, `issue-shipping` |
+| **1. Plan** | The AI asks questions until the request is clear, then writes a plan. | A written description of what will be built and how it will be tested |
+| **2. Build** | The AI writes the code in its own workspace, away from the live product. | A proposed change, ready to check |
+| **3. Check** | The AI runs automated tests, uses the app as a person would, and fixes problems it finds. | Test results and a report with screenshots |
+| **4. Release** | When you ask for a release, the change is added to the product, but only if every required check passes. | The change in the product, with its release monitored |
 
-*Compatibility aliases configured in [`.sync-aliases`](./.sync-aliases): `grill-me` → `grilling`, `prepare_todo` → `prepare-todo`, `issue-implementing` → `issue-implementation`, `clean_wt` → `clean-wt`.*
+### An example
+
+Suppose customers say they can't reset their password.
+
+1. **Plan:** the AI looks into the report and describes the problem, the fix, and how to prove that it works.
+2. **Build:** it makes the fix in a separate workspace, so the live product is not affected.
+3. **Check:** it tests the password reset and saves screenshots of each step.
+4. **Release:** you review the result. If you approve, you ask the factory to release it.
+
+---
+
+## Why Not Just Chat With an AI?
+
+A chat gives you an answer. A factory gives you a process you can repeat:
+
+- **Every step leaves a record.** Plans, changes, and test reports are saved, so you can see what was done and why.
+- **Work stays separate.** Each task has its own workspace, so several AI assistants can work at once without getting in each other's way.
+- **Quality is checked before release.** A change that fails a required check is not released.
+- **You stay in charge.** The AI stops and asks when an important choice is still open.
 
 ---
 
-## What Is Missing (`TODO/`)
+## What Works Today and What Is Planned
 
-The current 15 skills cover roughly **60–65% of a full Code Factory** — strong on intake, isolated worktree builds, E2E/visual verification, and shipping. What is still missing is the **hardening and closed-loop outer shell** documented in [`TODO/README.md`](./TODO/README.md):
+The four steps above are available today. We estimate that they cover 60–65% of a complete factory. These parts are planned but **not built yet**:
 
-1. **Security & Secrets Gate** (`TODO/01-security-and-secrets-gate.md`) — SAST, dependency/license scanning, and pre-push secret checks.
-2. **Adversarial Code Review Gate** (`TODO/02-adversarial-code-review-gate.md`) — Independent diff review agent checking architecture, edge cases, and test quality before merge.
-3. **Repo Onboarding & CI Bootstrap** (`TODO/03-repo-onboarding-and-ci-bootstrap.md`) — Automated discovery and setup of `factory.config.env` and CI workflows for new repositories.
-4. **Post-Deploy Observability & Rollback** (`TODO/04-post-deploy-observability-and-rollback.md`) — Post-merge canary/error-rate monitoring, automated rollback triggers, and incident issue creation.
-5. **Factory Metrics, Cost & Evals** (`TODO/05-factory-metrics-cost-and-evals.md`) — Cycle time, first-pass E2E rate, token cost per merged PR, and skill regression evals.
-6. **Dependency & Tech-Debt Maintenance** (`TODO/06-dependency-and-tech-debt-maintenance.md`) — Scheduled dependency upgrades, dead-code sweeps, and flaky-test quarantine loops.
-7. **Multi-Agent Swarm Scheduler** (`TODO/07-multi-agent-swarm-scheduler.md`) — Concurrency limits, merge-queue coordination, and conflict-aware worktree scheduling.
-8. **Factory Memory & ADRs** (`TODO/08-factory-memory-and-adrs.md`) — Persistent architectural decision records and post-mortem rules fed back into future runs.
+| Planned addition | What it will do |
+|---|---|
+| [Security check](./TODO/01-security-and-secrets-gate.md) | Look for security weaknesses and exposed passwords |
+| [Independent review](./TODO/02-adversarial-code-review-gate.md) | Have a second AI examine the work of the first |
+| [Easier project setup](./TODO/03-repo-onboarding-and-ci-bootstrap.md) | Prepare a new project for the factory automatically |
+| [Monitoring after release](./TODO/04-post-deploy-observability-and-rollback.md) | Watch for problems and undo a bad release |
+| [Cost and performance tracking](./TODO/05-factory-metrics-cost-and-evals.md) | Measure speed, cost, and quality |
+| [Routine maintenance](./TODO/06-dependency-and-tech-debt-maintenance.md) | Keep the software up to date and tidy |
+| [Work scheduling](./TODO/07-multi-agent-swarm-scheduler.md) | Coordinate many AI assistants at once |
+| [Long-term memory](./TODO/08-factory-memory-and-adrs.md) | Remember past decisions and lessons |
+
+See the [full roadmap](./TODO/README.md) for details.
 
 ---
+
+## Words You May See
+
+| Word | Meaning |
+|---|---|
+| **AI coding agent** | An AI assistant that can read, write, and test code, such as Claude Code or Cursor |
+| **Skill** | Written instructions that teach an agent to do one job |
+| **Issue** | A request or bug report recorded on GitHub |
+| **Repository** | The folder that holds a project's code and its history |
+| **Worktree** | A separate workspace for one task |
+| **Pull request (PR)** | A proposed change, open for review before it joins the product |
+| **Merge** | Adding an approved change to the main version of the product |
+| **End-to-end (E2E) test** | An automated test that uses the app as a real person would |
+
+---
+
+# Setup for Developers
+
+The rest of this page is technical. For the design in depth, see [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
+
+## Quick Start
+
+1. **Get the factory:**
+   ```bash
+   git clone https://github.com/remitoudic/Tomorrow_Factory.git
+   cd Tomorrow_Factory
+   ```
+2. **Configure your project** by copying the settings template into its root folder, then editing the values:
+   ```bash
+   cp factory.config.example.env /path/to/your-project/factory.config.env
+   ```
+   Never commit `factory.config.env` with real credentials.
+3. **Preview the installation** without changing anything:
+   ```bash
+   ./sync_skills.sh --dry-run
+   ```
+4. **Install the skills** (creates symlinks and OpenCode `/` command wrappers):
+   ```bash
+   ./sync_skills.sh
+   ```
+5. **Check the installation**, and scan this repository for leaked secrets:
+   ```bash
+   ./sync_skills.sh --check
+   ./scripts/verify_sanitized.sh
+   ```
+
+To run the factory on a GitHub issue, use one of these skills in your coding agent:
+
+- `/issue-solving <issue-number>` plans, builds, and checks the change, then leaves an open pull request for you to review.
+- `/issue-shipping <issue-number>` does the same, then merges the pull request if every gate passes and watches the deployment.
+
+## Supported Coding Agents
+
+`sync_skills.sh` installs the skills from this repository into:
+
+- **Antigravity** (`~/.gemini/config/skills` & `~/.gemini/antigravity/skills`)
+- **Gemini CLI** (`~/.gemini/skills`)
+- **Claude Code** (`~/.claude/skills`)
+- **Cursor** (`~/.cursor/skills`)
+- **OpenCode** (`~/.config/opencode/skills` + `~/.config/opencode/commands`)
+
+## Skills by Stage
+
+There are 15 skills, stored in `skills/<stage>/<skill-name>/`. Project-specific settings come from [`factory.config.example.env`](./factory.config.example.env).
+
+| Stage | Skill | What it does |
+|---|---|---|
+| **01-intake** (Plan) | `grilling` | Asks questions until the request is clear |
+| | `create-issue-gate` | Requires clear acceptance criteria before work starts |
+| | `issues` | Creates, lists, and views GitHub issues |
+| | `github-issue-creator` | Turns logs, screenshots, and notes into bug reports |
+| | `issue-description` | Writes the four-section feature spec |
+| | `prepare-todo` | Turns GitHub Project TODO tickets into specs |
+| | `team-collaboration-issue` | Guides issue triage and root-cause analysis |
+| **02-build** (Build) | `issue-implementation` | Implements a spec in its own worktree and opens a PR |
+| | `clean-wt` | Removes worktrees whose work is already merged |
+| **03-verify** (Check) | `no-mistakes` | Runs review, tests, lint, docs, and CI checks |
+| | `issue-testing` | Runs the manual checks and reports with screenshots |
+| | `run-e2e-local` | Runs E2E tests locally and fixes failures |
+| | `run-e2e-remote` | Runs E2E tests on a remote machine and fixes failures |
+| **04-ship** (Release) | `issue-solving` | Takes an issue from spec to verified PR |
+| | `issue-shipping` | Runs `issue-solving`, then merges and tracks deployment |
+
+*Aliases set in [`.sync-aliases`](./.sync-aliases): `grill-me` → `grilling`, `prepare_todo` → `prepare-todo`, `issue-implementing` → `issue-implementation`, `clean_wt` → `clean-wt`.*
 
 ## Repository Structure
 
@@ -80,40 +186,6 @@ Remus007_Code_Factory/
 │   └── 04-ship/
 └── TODO/                            # Gap analysis and specs for missing factory modules
 ```
-
----
-
-## Quick Start
-
-1. **Configure a target repository** by copying the adapter template into your project root:
-   ```bash
-   cp factory.config.example.env /path/to/your-project/factory.config.env
-   ```
-2. **Preview skill installation** across your local coding agents without modifying anything:
-   ```bash
-   ./sync_skills.sh --dry-run
-   ```
-3. **Install skills** (creates symlinks and OpenCode `/` command wrappers):
-   ```bash
-   ./sync_skills.sh
-   ```
-4. **Verify symlink health or scan for leaks**:
-   ```bash
-   ./sync_skills.sh --check
-   ./scripts/verify_sanitized.sh
-   ```
-
----
-
-## Supported Coding Agents
-
-`sync_skills.sh` distributes skills from a single source of truth into:
-
-- **Antigravity** (`~/.gemini/config/skills` & `~/.gemini/antigravity/skills`)
-- **Gemini CLI** (`~/.gemini/skills`)
-- **Claude Code** (`~/.claude/skills`)
-- **Cursor** (`~/.cursor/skills`)
-- **OpenCode** (`~/.config/opencode/skills` + `~/.config/opencode/commands`)
 
 ---
 

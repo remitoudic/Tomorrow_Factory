@@ -1,0 +1,5 @@
+# Optional per-agent exclusions.
+# Format: <agent-tag>:<skill-or-alias-name>
+# Valid agent tags: gemini-config, gemini, claude, cursor, opencode, *
+# Example:
+# cursor:grilling

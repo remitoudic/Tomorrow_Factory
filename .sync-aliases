@@ -1,0 +1,6 @@
+# Compatibility aliases mapped to canonical symlinks without duplicating skill folders.
+# Format: <alias-name>=<canonical-skill-name>
+grill-me=grilling
+prepare_todo=prepare-todo
+issue-implementing=issue-implementation
+clean_wt=clean-wt

@@ -59,29 +59,59 @@ factory_load_env() {
   fi
 
   if [ -n "$cfg_file" ]; then
-    local line key val
+    local line key val rest lineno=0
     while IFS= read -r line || [ -n "$line" ]; do
+      lineno=$((lineno + 1))
       line="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
       case "$line" in
         ""|\#*) continue ;;
-        export\ *) line="${line#export }" ;;
+        export[[:space:]]*)
+          line="${line#export}"
+          line="$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//')"
+          ;;
       esac
       case "$line" in
         *=*)
           key="${line%%=*}"
           val="${line#*=}"
           key="$(printf '%s' "$key" | sed -e 's/[[:space:]]*$//')"
+          val="$(printf '%s' "$val" | sed -e 's/^[[:space:]]*//')"
           case "$key" in
-            [A-Za-z_][A-Za-z0-9_]*) ;;
-            *) continue ;;
+            ""|[0-9]*|*[!A-Za-z0-9_]*)
+              factory_warn "${cfg_file}:${lineno}: ignoring invalid setting name '${key}'"
+              continue
+              ;;
           esac
-          # Strip matching surrounding quotes
           case "$val" in
-            \"*\") val="${val#\"}"; val="${val%\"}" ;;
-            \'*\') val="${val#\'}"; val="${val%\'}" ;;
+            \"*)
+              rest="${val#\"}"
+              case "$rest" in
+                *\"*) val="${rest%%\"*}" ;;
+                *)
+                  factory_warn "${cfg_file}:${lineno}: unterminated double quote for '${key}'"
+                  val="$rest"
+                  ;;
+              esac
+              ;;
+            \'*)
+              rest="${val#\'}"
+              case "$rest" in
+                *\'*) val="${rest%%\'*}" ;;
+                *)
+                  factory_warn "${cfg_file}:${lineno}: unterminated single quote for '${key}'"
+                  val="$rest"
+                  ;;
+              esac
+              ;;
+            \#*)
+              val=""
+              ;;
+            *)
+              val="$(printf '%s' "$val" | sed -e 's/[[:space:]][[:space:]]*#.*$//' -e 's/[[:space:]]*$//')"
+              ;;
           esac
-          # Preserve explicit environment overrides
-          if eval "[ -z \"\${$key+x}\" ]"; then
+          # Preserve explicit exported environment overrides without using eval
+          if ! printenv "$key" >/dev/null 2>&1; then
             export "$key=$val"
           fi
           ;;

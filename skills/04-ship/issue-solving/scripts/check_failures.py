@@ -4,13 +4,17 @@
 Run the suite with the JSON reporter, then:
 
     PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/x/results.json npx playwright test ... --reporter=line,json
-    python3 check_failures.py /tmp/x/results.json
+    python3 check_failures.py [--command-status <exit code>] /tmp/x/results.json
 
 Known entries come from ../references/known_failures.txt and support either:
     <spec-file>
     <spec-file> :: <test-title-substring>
 
-Exit 1 when a NEW failure or top-level error exists, 2 when no tests ran, 0 otherwise.
+Pass the test command's exit code with --command-status. A non-zero code is
+accepted only when it is 1 (tests failed) and KNOWN failures explain it.
+
+Exit 1 when a NEW failure, a top-level error, or an unexplained command failure
+exists, 2 when no tests ran, 0 otherwise.
 """
 
 import json
@@ -84,7 +88,12 @@ def match_rule(rules, rel_path, base_name, full_title):
 
 
 def main():
-    if len(sys.argv) < 2:
+    paths = sys.argv[1:]
+    command_status = 0
+    if paths[:1] == ["--command-status"] and len(paths) > 1:
+        command_status = int(paths[1])
+        paths = paths[2:]
+    if not paths:
         print(__doc__)
         return 2
 
@@ -93,7 +102,7 @@ def main():
     test_failures = []
     top_errors = []
 
-    for path in sys.argv[1:]:
+    for path in paths:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         for err in data.get("errors", []) or []:
             if isinstance(err, dict):
@@ -145,7 +154,12 @@ def main():
         if file_pat in seen_files and rule not in matched_rules:
             print(f"  STALE known_failures.txt entry passed: {raw_rule} (verify on default branch and remove)")
 
-    return 1 if new else 0
+    if new:
+        return 1
+    if command_status != 0 and not (command_status == 1 and old):
+        print(f"E2E COMMAND FAILED with exit code {command_status}, and the results do not explain why.")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

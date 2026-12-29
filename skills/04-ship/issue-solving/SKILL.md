@@ -73,7 +73,7 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
    ```bash
    $SK/scripts/wt_e2e.sh <id> --spec issue_<id>_<slug>.spec.ts
    ```
-   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$SK/references/known_failures.txt` (exits 0 only when `NEW: 0`).
+   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$SK/references/known_failures.txt`. It exits 0 only when this run wrote results, `NEW: 0`, and known failures explain a failed command. `$FACTORY_E2E_CMD` must enable the JSON reporter (`--reporter=line,json`).
 4. Run preflight checks before committing and after opening the PR:
    ```bash
    $SK/scripts/wt_preflight.sh <id> --fix

@@ -9,7 +9,7 @@
 #   --replace-links  switch your own links with the name of a factory skill to the factory
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "$0")" && pwd -P)"
 SKILLS_ROOT="$REPO_ROOT/skills"
 
 CHECK_ONLY=0
@@ -181,9 +181,24 @@ UPDATED_COUNT=0
 REMOVED_COUNT=0
 ISSUES=0
 
-# Only links into skills/ belong to the factory.
+# is_factory_link <link>: true when it really points into skills/, however the path is written.
 is_factory_link() {
-  case "$1" in "$SKILLS_ROOT"/*) return 0 ;; *) return 1 ;; esac
+  local target parent
+  target="$(readlink "$1")"
+  case "$(basename "$target")" in .|..) return 1 ;; esac
+  if parent="$(cd "$(dirname "$1")" && cd "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
+    target="$parent/$(basename "$target")"
+  else
+    case "/$target/" in */../*) return 1 ;; esac
+  fi
+  case "$target" in "$SKILLS_ROOT"/*|"$REPO_ROOT/scripts/factory") return 0 ;; *) return 1 ;; esac
+}
+
+# is_moved_factory_link <link>: true when the target is missing and has the path of a factory
+# file, because the factory folder was moved or renamed. Only used to repair links, not to delete.
+is_moved_factory_link() {
+  [ ! -e "$1" ] || return 1
+  case "$(readlink "$1")" in */skills/[0-9][0-9]-*/*|*/scripts/factory) return 0 ;; *) return 1 ;; esac
 }
 
 ensure_link() {
@@ -193,7 +208,7 @@ ensure_link() {
     cur="$(readlink "$dest")"
     if [ "$cur" = "$desired" ]; then
       OK_COUNT=$((OK_COUNT + 1))
-    elif [ "$REPLACE_LINKS" = 0 ] && ! is_factory_link "$cur"; then
+    elif [ "$REPLACE_LINKS" = 0 ] && ! is_factory_link "$dest" && ! is_moved_factory_link "$dest"; then
       printf 'CONFLICT (%s): kept your link %s -> %s (use --replace-links to switch it to the factory)\n' "$tag" "$dest" "$cur" >&2
       ISSUES=$((ISSUES + 1))
     elif [ "$CHECK_ONLY" = 1 ]; then
@@ -242,7 +257,7 @@ cleanup_stale_links() {
     [ "$expected" = 1 ] && continue
 
     target="$(readlink "$item")"
-    is_factory_link "$target" || continue
+    is_factory_link "$item" || continue
 
     if [ "$CHECK_ONLY" = 1 ]; then
       printf 'STALE (%s): %s -> %s\n' "$tag" "$item" "$target" >&2
@@ -308,14 +323,20 @@ EOF
 sync_opencode_commands() {
   local cmd_dir="$HOME/.config/opencode/commands"
   local manifest="$cmd_dir/.generated-from-skills"
-  local names="" all_aliases="" pair alias_name
+  local names="" all_names="" pair alias_name
   while IFS= read -r alias_name; do
     [ -n "$alias_name" ] || continue
-    is_ignored opencode "$alias_name" || all_aliases="${all_aliases}${all_aliases:+$'\n'}${alias_name}"
+    is_ignored opencode "$alias_name" || all_names="${all_names}${all_names:+$'\n'}${alias_name}"
   done <<EOF
+$ALL_SKILLS
 $ALL_ALIAS_NAMES
 EOF
-  names="$SELECTED_SKILLS"
+  while IFS= read -r alias_name; do
+    [ -n "$alias_name" ] || continue
+    is_ignored opencode "$alias_name" || names="${names}${names:+$'\n'}${alias_name}"
+  done <<EOF
+$SELECTED_SKILLS
+EOF
   while IFS= read -r pair; do
     [ -n "$pair" ] || continue
     alias_name="${pair%%=*}"
@@ -335,7 +356,7 @@ EOF
   local cmd_summary cmd_status=0
   cmd_summary="$(
   OC_CMD_NAMES="$names" \
-  OC_CMD_ALL="$ALL_SKILLS"$'\n'"$all_aliases" \
+  OC_CMD_ALL="$all_names" \
   OC_CMD_DIR="$cmd_dir" \
   OC_CMD_SKILL_MAP="$SKILL_MAP" \
   OC_CMD_ALIASES="$ALIAS_PAIRS" \

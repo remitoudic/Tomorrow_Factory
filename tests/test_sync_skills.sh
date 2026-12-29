@@ -46,6 +46,28 @@ eq "own command with the same name: kept" "$(cat "$CMD/issues.md")" "my own comm
 rm "$CMD/issues.md"; run; eq "after the conflict: succeeds" "$rc" 0
 echo "changed description" >> "$CMD/issues.md"; run; hasnt "generated command: updated" "$(cat "$CMD/issues.md")" "changed description"
 
+# Links that only seem to point into skills/.
+mkdir "$R/outside"; ln -sfn "$R/skills/../outside" "$CL/issues"; ln -s "$R/skills/../outside" "$CL/notes"; run
+has "link through skills/..: reported" "$out" "CONFLICT (claude): kept your link $CL/issues"
+eq "link through skills/..: kept" "$(readlink "$CL/issues") $(readlink "$CL/notes")" "$R/skills/../outside $R/skills/../outside"
+rm "$CL/issues" "$CL/notes"; run
+
+# The same factory through a symlink, and after it was moved.
+ln -s "$R" "$TMP/alias"; out="$("$TMP/alias/sync_skills.sh" 2>&1)"; eq "factory called through a symlink: succeeds" "$?" 0
+hasnt "factory called through a symlink: changes nothing" "$out" "UPDATED"
+ln -sfn "$TMP/alias/skills/01-intake/issues" "$CL/issues"; run; eq "link written through a symlink: succeeds" "$rc" 0
+eq "link written through a symlink: rewritten" "$(readlink "$CL/issues")" "$R/skills/01-intake/issues"
+mv "$R" "$TMP/moved"; R="$TMP/moved"; run
+eq "moved factory: succeeds" "$rc" 0; hasnt "moved factory: no conflicts" "$out" "CONFLICT"
+eq "moved factory: links repaired" "$(readlink "$CL/issues") $(readlink "$HOME/.local/bin/factory")" "$R/skills/01-intake/issues $R/scripts/factory"
+eq "moved factory: foreign link kept" "$(readlink "$CL/unplugged")" "$TMP/unplugged/skill"
+
+# A skill that is ignored later.
+cp "$R/.sync-ignore" "$TMP/ignore"; echo '*:github-issue-creator' >> "$R/.sync-ignore"; run
+ok "ignored skill: link and command removed" test ! -L "$CL/github-issue-creator" -a ! -e "$CMD/github-issue-creator.md"
+run --check; eq "ignored skill: check succeeds" "$rc" 0
+cp "$TMP/ignore" "$R/.sync-ignore"; run
+
 # A skill that is deleted from the factory. --stage must not hide it.
 rm -r "$R/skills/02-build/issue-implementation"; run --stage 01-intake
 ok "deleted skill: link removed" test ! -L "$CL/issue-implementation"

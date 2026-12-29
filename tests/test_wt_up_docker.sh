@@ -3,8 +3,12 @@
 export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 . "$(dirname "$0")/lib.sh"
 if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-  [ -z "${CI:-}" ] || fail "Docker is required in CI"
-  echo "SKIP: Docker is not available"; finish
+  if [ -n "${CI:-}" ] && [ "$(uname -s)" = Linux ]; then
+    fail "Docker is required in CI"
+  else
+    echo "SKIP: Docker is not available"
+  fi
+  finish
 fi
 new_repo "$TMP/a"; cd "$TMP/a/app"
 # The fixed project name is deliberate: worktrees must not share it.

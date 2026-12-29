@@ -14,7 +14,7 @@ for t in "$TESTS_DIR"/test_*"${1:-}"*; do
   [ -f "$t" ] || continue
   name="$(basename "$t")"
   case "$name" in
-    *.sh) bash "$t" >"$OUT/$name" 2>&1 & ;;
+    *.sh) "${BASH:-bash}" "$t" >"$OUT/$name" 2>&1 & ;;
     *.py) python3 "$t" >"$OUT/$name" 2>&1 & ;;
     *) continue ;;
   esac

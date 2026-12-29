@@ -73,17 +73,17 @@ Once the URL is obtained:
 
 ## Step 2: Fetch Tickets in the TODO Column
 
-Use the helper script located at `scripts/fetch_todo_items.py` inside this skill directory (or execute via `gh` CLI / GraphQL).
+Use the helper script via the installed `factory` CLI (or `$(factory path)/skills/01-intake/prepare-todo/scripts/fetch_todo_items.py`).
 
 ### Option A: Using the Helper Script (Recommended)
 
-Run from this skill's directory (or pass the path to `scripts/fetch_todo_items.py`):
+Run from any directory once `sync_skills.sh` has installed `factory`:
 ```bash
-python3 scripts/fetch_todo_items.py --url "<PROJECT_URL>"
+factory fetch-todo --url "<PROJECT_URL>"
 ```
 Or with explicit parameters:
 ```bash
-python3 scripts/fetch_todo_items.py --owner "<OWNER>" --project <NUMBER> --owner-type <user|organization>
+factory fetch-todo --owner "<OWNER>" --project <NUMBER> --owner-type <user|organization>
 ```
 
 > **Note on Token Scopes:** If the command returns `missing required scopes [read:project]`, inform the user to run:

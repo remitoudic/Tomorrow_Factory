@@ -11,7 +11,7 @@ description: >-
 
 # Issue Testing (`issue-testing`)
 
-Run the **Manual testing** steps from `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md` against the issue worktree's isolated stack started via `skills/04-ship/issue-solving/scripts/wt_up.sh <id>`.
+Run the **Manual testing** steps from `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md` against the issue worktree's isolated stack started via `factory wt-up <id>`.
 
 Source the worktree environment file (`source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"`) before running scripts so `BASE_URL`, `BACKEND_URL`, and `WT_LOG_DIR` are populated. Never run manual test mutations against production.
 
@@ -25,7 +25,7 @@ Open the feature specification (`${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.
 
 ## 2. Capture Screenshots
 
-Adapt `scripts/ui_checks.template.mjs` in a scratch location for your target application's routes and selectors, then run it from the worktree root with `node` or `bun`:
+Adapt `$(factory path)/skills/03-verify/issue-testing/scripts/ui_checks.template.mjs` in a scratch location for your target application's routes and selectors, then run it from the worktree root with `node` or `bun`:
 
 ```bash
 node <scratchpad>/ui_checks.mjs <id>
@@ -40,7 +40,7 @@ node <scratchpad>/ui_checks.mjs <id>
 Inspect every captured screenshot against its `expect` criterion. Update each entry's `note` in `$WT_LOG_DIR/pages.json` starting with `Passed.` or `Failed.`, then generate both the PDF and `report.md`:
 
 ```bash
-python3 skills/03-verify/issue-testing/scripts/build_pdf.py \
+factory build-pdf \
   --write-report "docs/testing/issue_<id>_manual_checks/report.md" \
   < "$WT_LOG_DIR/pages.json"
 ```
@@ -52,7 +52,7 @@ python3 skills/03-verify/issue-testing/scripts/build_pdf.py \
 
 ### Critical Image & Link Rules
 1. **Never hardcode default branch (`main`) links** — feature-branch artefacts do not exist on `main` prior to merge, and raw links fail on private repositories.
-2. **Always upload screenshots with `gh --attach`** — `report.md` references repo-relative paths (`![1. Step Title](docs/testing/issue_<id>_manual_checks/step1.png)`), and `skills/04-ship/issue-solving/scripts/post_report.sh` uploads them via `gh issue comment --attach` and normalizes display widths (`width="420"` desktop / `width="390"` mobile).
+2. **Always upload screenshots with `gh --attach`** — `report.md` references repo-relative paths (`![1. Step Title](docs/testing/issue_<id>_manual_checks/step1.png)`), and `factory post-report` uploads them via `gh issue comment --attach` and normalizes display widths (`width="420"` desktop / `width="390"` mobile).
 3. **Never use auto-closing keywords** (`Closes #`, `Fixes #`, `Resolves #`) and **never alter issue status**.
 4. **Never send reports, PDFs, or screenshots by email.**
 
@@ -60,7 +60,7 @@ python3 skills/03-verify/issue-testing/scripts/build_pdf.py \
 Commit and push `docs/testing/issue_<id>_manual_checks/` to the feature branch first, then run:
 
 ```bash
-skills/04-ship/issue-solving/scripts/post_report.sh <id> "docs/testing/issue_<id>_manual_checks"
+factory post-report <id> "docs/testing/issue_<id>_manual_checks"
 ```
 
 - If any step failed, **do not post** the issue comment — commit and push the report with the failed verdicts to the branch and report which step failed.

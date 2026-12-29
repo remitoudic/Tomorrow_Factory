@@ -48,10 +48,10 @@ Post these updates at each phase transition.
 - **Workflow Status:** Finished successfully
 
 > **Reminder:** after PR [#<pr-number>](<pr-url>) is merged, clean up:
-> `skills/04-ship/issue-solving/scripts/wt_down.sh <id> --purge`
+> `factory wt-down <id> --purge`
 > `git worktree remove <worktree-path>`
 > `git branch -D feat/<id>-<short-title>`
-> Or run: `skills/02-build/clean-wt/scripts/clean_wt.sh --apply`
+> Or run: `factory clean-wt --apply`
 ```
 
 ## Pause & Failure Alerts

@@ -136,4 +136,19 @@ ok "submodule: stack is not stopped" test ! -e "$TMP/stopped"
 git -C "$TMP/a/wt-6" rm -q --cached lib; git -C "$TMP/a/wt-6" commit -qm "no submodule"; apply6
 eq "nothing in the way: succeeds" "$rc" 0
 ok "nothing in the way: stack stopped, worktree and state removed" test -e "$TMP/stopped" -a ! -e "$TMP/a/wt-6" -a ! -e "$STATE"
+
+# The same in a folder with spaces.
+unset FACTORY_WT_DOWN_SCRIPT FACTORY_STACK_DOWN_CMD
+Q="$TMP/my  projects"; new_repo "$Q"; mv "$Q/app" "$Q/my app"; cd "$Q/my app" || exit 1
+for i in 1 2; do up $i; commit "$Q/wt-$i" "work$i"; done
+git merge -q --no-ff --no-edit feat/1-demo >/dev/null; git push -q origin main
+out="$("$CLEAN" --dry-run)"
+has "path with spaces: merged worktree listed" "$out" "REMOVE $Q/wt-1 "
+has "path with spaces: unmerged worktree kept" "$out" "KEEP $Q/wt-2 (feat/2-demo): not merged"
+hasnt "path with spaces: main checkout not listed" "$out" "KEEP $Q/my app"
+hasnt "path with spaces: main checkout not removed" "$out" "REMOVE $Q/my app"
+out="$("$CLEAN" --apply)"
+ok "path with spaces: worktree removed" test ! -e "$Q/wt-1"
+eq "path with spaces: branch removed" "$(git branch --list feat/1-demo)" ""
+ok "path with spaces: main checkout and the other worktree stay" test -f "$Q/my app/init.txt" -a -f "$Q/wt-2/work2.txt"
 finish

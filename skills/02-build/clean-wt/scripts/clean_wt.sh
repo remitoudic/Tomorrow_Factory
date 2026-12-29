@@ -304,7 +304,7 @@ while IFS= read -r path; do
       ;;
   esac
 done <<EOF
-$(git -C "$MAIN_DIR" worktree list --porcelain | awk '/^worktree /{print $2}')
+$(git -C "$MAIN_DIR" worktree list --porcelain | sed -n 's/^worktree //p')
 EOF
 
 while IFS= read -r line; do

@@ -38,11 +38,17 @@ factory_resolve_main_repo() {
   pwd
 }
 
+# factory_load_env [<repo>]: an explicit <repo> always wins over an inherited
+# FACTORY_MAIN_REPO and the current directory.
 factory_load_env() {
   local repo_dir="${1:-}"
   local cfg_file=""
 
-  if [ -z "$repo_dir" ]; then
+  if [ -n "$repo_dir" ]; then
+    [ -d "$repo_dir" ] || factory_die "repo directory not found: $repo_dir"
+    repo_dir="$(cd "$repo_dir" && pwd)"
+    export FACTORY_MAIN_REPO="$repo_dir"
+  else
     repo_dir="$(factory_resolve_main_repo)"
   fi
 

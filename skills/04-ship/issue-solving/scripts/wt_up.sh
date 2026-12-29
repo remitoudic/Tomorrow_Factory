@@ -28,14 +28,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ID" ] || die "usage: wt_up.sh <issue-id> [<short-title>] [--prefix feat|fix] [--worktree-only] [--restart]"
 
-if [ -n "$REPO_ARG" ]; then
-  load_env "$REPO_ARG"
-  MAIN="$FACTORY_MAIN_REPO"
-  case "$FACTORY_WORKTREE_ROOT" in
-    /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
-    *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
-  esac
-fi
+wt_init "$REPO_ARG"
 
 [ -d "$MAIN/.git" ] || [ -f "$MAIN/.git" ] || die "git checkout not found: $MAIN"
 

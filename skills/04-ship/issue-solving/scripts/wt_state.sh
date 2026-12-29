@@ -23,14 +23,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_state.sh <issue-id> [--repo <path>]"
-if [ -n "$REPO_ARG" ]; then
-  load_env "$REPO_ARG"
-  MAIN="$FACTORY_MAIN_REPO"
-  case "$FACTORY_WORKTREE_ROOT" in
-    /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
-    *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
-  esac
-fi
+wt_init "$REPO_ARG"
 
 NUM="$(issue_num "$ID")"
 [ -d "$MAIN" ] || die "repo directory not found: $MAIN"

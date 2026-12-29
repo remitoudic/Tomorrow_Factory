@@ -31,14 +31,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ID" ] || die "usage: wt_preflight.sh <issue-id> [--fix] [--pr <pr-number>] [--cwd] [--no-e2e]"
 
-if [ -n "$REPO_ARG" ]; then
-  load_env "$REPO_ARG"
-  MAIN="$FACTORY_MAIN_REPO"
-  case "$FACTORY_WORKTREE_ROOT" in
-    /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
-    *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
-  esac
-fi
+wt_init "$REPO_ARG"
 
 NUM="$(issue_num "$ID")"
 SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"

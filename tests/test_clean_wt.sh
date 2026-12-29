@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib.sh"
 CLEAN="$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh"
-new_repo "$TMP/a"; cd "$TMP/a/app"
+new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 up() { "$SK/wt_up.sh" "$1" demo --worktree-only >/dev/null; }
 merged() { printf '[{"number":5,"state":"MERGED","url":"u","headRefOid":"%s"}]' "$1"; }
 sha() { git -C "$TMP/a/wt-$1" rev-parse HEAD; }

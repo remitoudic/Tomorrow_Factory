@@ -118,10 +118,11 @@ The rest of this page is technical. For the design in depth, see [`docs/ARCHITEC
    ```bash
    ./sync_skills.sh
    ```
-5. **Check the installation**, and scan this repository for leaked secrets:
+5. **Check the installation**, scan this repository for leaked secrets, and run the factory test suite:
    ```bash
    ./sync_skills.sh --check
    ./scripts/verify_sanitized.sh
+   ./tests/run.sh
    ```
 
 To run the factory on a GitHub issue, use one of these skills in your coding agent:
@@ -178,6 +179,7 @@ Remus007_Code_Factory/
 │   └── ARCHITECTURE.md              # Stage contracts, worktree model, and extension hooks
 ├── scripts/
 │   └── verify_sanitized.sh          # Automated secret, PII, and leak-guard scanner
+├── tests/                           # Local and CI test suite (./tests/run.sh)
 ├── skills/
 │   ├── README.md                    # Stage conventions and skill authoring guide
 │   ├── 01-intake/

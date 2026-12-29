@@ -1,7 +1,9 @@
+# shellcheck shell=bash
 # Shared helpers for the shell tests. Source, do not run.
 # Everything happens in a temporary folder with its own HOME and a fake `gh`.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC2034
 SK="$ROOT/skills/04-ship/issue-solving/scripts"
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT

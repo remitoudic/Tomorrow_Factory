@@ -2,7 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 command -v jq >/dev/null 2>&1 || { fail "jq is required"; finish; }
 fake_gh_json
-new_repo "$TMP/a"; cd "$TMP/a/app"
+new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 git checkout -q -b feat/9-demo; commit . work; git push -q origin feat/9-demo
 echo '[{"number":5,"state":"OPEN","url":"u"}]' > "$TMP/gh/pr-list.json"
 export FACTORY_CI_WAIT_SECONDS=0

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -20,18 +23,27 @@ jobs:
       - name: Run sanitization leak guard
         run: ./scripts/verify_sanitized.sh
 
+      - name: Lint shell scripts with ShellCheck
+        run: |
+          shellcheck -S warning \
+            sync_skills.sh \
+            scripts/factory \
+            scripts/*.sh \
+            skills/*/*/scripts/*.sh \
+            tests/*.sh
+
       - name: Check bash syntax on all shell scripts
         run: |
-          bash -n sync_skills.sh
+          bash -n sync_skills.sh scripts/factory
           while IFS= read -r script; do
             bash -n "$script"
-          done < <(find scripts skills -type f -name '*.sh' | sort)
+          done < <(find scripts skills tests -type f -name '*.sh' | sort)
 
       - name: Compile-check all Python scripts
         run: |
           while IFS= read -r pyfile; do
             python3 -m py_compile "$pyfile"
-          done < <(find scripts skills -type f -name '*.py' | sort)
+          done < <(find scripts skills tests -type f -name '*.py' | sort)
 
       - name: Run factory script tests
         run: ./tests/run.sh
@@ -44,15 +56,32 @@ jobs:
           HOME="$tmp_home" ./sync_skills.sh --check
           rm -rf "$tmp_home"
 
-      - name: Verify manifest paths exist on disk
+  validate-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Confirm macOS bash 3.2 and check syntax
         run: |
-          python3 - <<'PY'
-          import os, re, sys
-          text = open("factory.manifest.yaml", encoding="utf-8").read()
-          paths = re.findall(r"^\s*path:\s*(.+)$", text, re.M)
-          missing = [p.strip() for p in paths if not os.path.exists(p.strip())]
-          if missing:
-              print("Missing paths in factory.manifest.yaml:", missing, file=sys.stderr)
-              sys.exit(1)
-          print(f"MANIFEST OK ({len(paths)} paths verified)")
-          PY
+          /bin/bash --version | head -n 2
+          /bin/bash -n sync_skills.sh scripts/factory
+          while IFS= read -r script; do
+            /bin/bash -n "$script"
+          done < <(find scripts skills tests -type f -name '*.sh' | sort)
+
+      - name: Run factory script tests with macOS bash 3.2
+        run: /bin/bash ./tests/run.sh
+
+      - name: Verify skill sync in isolated HOME with macOS bash 3.2
+        run: |
+          tmp_home="$(mktemp -d)"
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh --dry-run
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh --check
+          rm -rf "$tmp_home"

@@ -89,6 +89,13 @@ has "shared stack: rebuilt from the main checkout before the removal" "$out" "$T
 $TMP/a/app
 rebuilt shared stack from $TMP/a/app
 removed worktree $TMP/a/wt-8"
+# A stack command and a stop script that read their input, like docker compose exec.
+up 8; commit "$TMP/a/wt-8" eight; up 9; commit "$TMP/a/wt-9" nine
+git merge -q --no-edit feat/8-demo feat/9-demo >/dev/null; git push -q origin main
+printf '#!/bin/bash\ncat >/dev/null\n' > "$TMP/reads.sh"; chmod +x "$TMP/reads.sh"
+out="$(FACTORY_COMPOSE_PROJECT=shared FACTORY_STACK_UP_CMD="cat >/dev/null" FACTORY_WT_DOWN_SCRIPT="$TMP/reads.sh" "$CLEAN" --apply 8 9 2>&1)"
+has "commands that read input: first worktree removed" "$out" "removed worktree $TMP/a/wt-8"
+has "commands that read input: second worktree removed too" "$out" "removed worktree $TMP/a/wt-9"
 rm "$TMP/bin/docker"
 
 # The stop script leaves a file or a commit behind after the first check.
@@ -116,7 +123,13 @@ ok "locked: worktree, branch, and state survive" kept6
 ok "locked: stack is not stopped" test ! -e "$TMP/stopped"
 mkdir -p "$TMP/a/wt-6/reports"; new_repo "$TMP/a/wt-6/reports/nested"; rm -rf "$TMP/a/wt-6/reports/nested/origin.git"; apply6
 has "another git repository in reports/: kept" "$out" "uncommitted product changes"
-rm -rf "$TMP/a/wt-6/reports/nested"
+echo 'reports/' >> "$(git rev-parse --git-common-dir)/info/exclude"; apply6
+has "another git repository in an ignored folder: kept" "$out" "uncommitted product changes"
+ok "another git repository in an ignored folder: survives" test -d "$TMP/a/wt-6/reports/nested"
+mkdir -p "$TMP/a/wt-6/node_modules"; mv "$TMP/a/wt-6/reports/nested" "$TMP/a/wt-6/node_modules/"
+echo 'node_modules/' >> "$(git rev-parse --git-common-dir)/info/exclude"
+hasnt "another git repository in node_modules: not in the way" "$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --dry-run 6)" "KEEP"
+rm -rf "$TMP/a/wt-6/node_modules"
 git -C "$TMP/a/wt-6" update-index --add --cacheinfo "160000,$(sha 6),lib"; mkdir "$TMP/a/wt-6/lib"; git -C "$TMP/a/wt-6" commit -qm submodule; apply6
 has "submodule: kept" "$out" "it contains git submodules"
 ok "submodule: stack is not stopped" test ! -e "$TMP/stopped"

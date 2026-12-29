@@ -117,6 +117,11 @@ is_artefact_path() {
 # change to a tracked file is always work.
 worktree_dirty_kind() {
   local wt="$1" line path kind="clean"
+  # Git does not report another repository inside an ignored folder.
+  if [ -n "$(cd "$wt" 2>/dev/null && find . -name node_modules -prune -o -name .git ! -path ./.git -print 2>/dev/null)" ]; then
+    printf 'dirty'
+    return 0
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     path="${line#???}"
@@ -345,17 +350,18 @@ stop_removal() {
   STOPPED=1
 }
 
+# Commands in this loop get </dev/null, otherwise they could swallow the list it reads.
 while IFS='|' read -r wt id br dirty pr_num pr_url head; do
   [ -n "$wt" ] || continue
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
   if [ "$wt" = "$COMPOSE_DIR" ] && [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
     # Without the variables of a worktree env file that this shell may have sourced.
-    (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
+    (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD") </dev/null
     factory_say "rebuilt shared stack from $MAIN_DIR"
   fi
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
     # No --purge: the state folder is deleted below, once the worktree is really gone.
-    "${FACTORY_WT_DOWN_SCRIPT}" "$id" || { stop_removal "$wt" "$id" "its stack could not be stopped"; continue; }
+    "${FACTORY_WT_DOWN_SCRIPT}" "$id" </dev/null || { stop_removal "$wt" "$id" "its stack could not be stopped"; continue; }
   fi
   # The stop script can take a while and can write files, so look again.
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed while its stack was being stopped"; continue; }

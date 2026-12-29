@@ -6,7 +6,7 @@
 run_loader() {
   local cfg="$1"
   env -i PATH="$PATH" HOME="$HOME" FACTORY_CONFIG_FILE="$cfg" \
-    bash -c '. "$1"; factory_load_env "$2"; shift 2; for k in "$@"; do printf "%s=%s\n" "$k" "$(printenv "$k" || true)"; done' \
+    bash -c '. "$1"; cd "$2" && factory_load_env; shift 2; for k in "$@"; do printf "%s=%s\n" "$k" "$(printenv "$k" || true)"; done' \
     _ "$ROOT/scripts/factory_env.sh" "$TMP" "${@:2}"
 }
 
@@ -31,7 +31,7 @@ has "export prefix with inline comment stripped" "$out" "KEY_EXP=exported"
 # Exported env override beats config file
 override_out="$(
   env -i PATH="$PATH" HOME="$HOME" FACTORY_CONFIG_FILE="$TMP/comments.env" KEY_DQ="override" \
-    bash -c '. "$1"; factory_load_env "$2"; printf "KEY_DQ=%s\n" "$KEY_DQ"' \
+    bash -c '. "$1"; cd "$2" && factory_load_env; printf "KEY_DQ=%s\n" "$KEY_DQ"' \
     _ "$ROOT/scripts/factory_env.sh" "$TMP"
 )"
 eq "exported override preserved" "$override_out" "KEY_DQ=override"
@@ -46,7 +46,7 @@ GOOD_TWO=still_ok
 EOF
 warn_out="$(
   env -i PATH="$PATH" HOME="$HOME" FACTORY_CONFIG_FILE="$TMP/invalid.env" \
-    bash -c '. "$1"; factory_load_env "$2"; printf "G1=%s G2=%s\n" "$GOOD_ONE" "$GOOD_TWO"' \
+    bash -c '. "$1"; cd "$2" && factory_load_env; printf "G1=%s G2=%s\n" "$GOOD_ONE" "$GOOD_TWO"' \
     _ "$ROOT/scripts/factory_env.sh" "$TMP" 2>&1
 )"
 has "invalid line 2 warns" "$warn_out" "invalid.env:2:"

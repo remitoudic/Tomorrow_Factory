@@ -31,8 +31,9 @@ else
   factory_warn() { printf 'WARN: %s\n' "$*" >&2; }
   factory_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
   factory_load_env() {
-    local r="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-    export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
+    local r="${1:-${FACTORY_MAIN_REPO:-.}}"
+    r="$(cd "$r" && d="$(git rev-parse --git-common-dir 2>/dev/null)" && cd "$d" && p="$(pwd -P)" && printf '%s' "${p%/.git}")" || factory_die "not inside a git repository: ${1:-$PWD}"
+    export FACTORY_MAIN_REPO="$r"
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
     export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"

@@ -28,12 +28,11 @@ else
     local r="${1:-}"
     if [ -n "$r" ]; then
       [ -d "$r" ] || die "repo directory not found: $r"
-      r="$(cd "$r" && pwd)"
-      export FACTORY_MAIN_REPO="$r"
     else
-      r="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+      r="${FACTORY_MAIN_REPO:-.}"
     fi
-    export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
+    r="$(cd "$r" && d="$(git rev-parse --git-common-dir 2>/dev/null)" && cd "$d" && p="$(pwd -P)" && printf '%s' "${p%/.git}")" || die "not inside a git repository: ${1:-$PWD}"
+    export FACTORY_MAIN_REPO="$r"
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"

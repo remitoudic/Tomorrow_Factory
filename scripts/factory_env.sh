@@ -15,41 +15,47 @@ factory_die() {
   exit 1
 }
 
+# factory_main_checkout <dir>: the real path of the main checkout that <dir> belongs
+# to. <dir> can be the checkout, a subfolder, one of its worktrees, or a symlink.
+factory_main_checkout() {
+  local dir="$1" common
+  common="$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  common="$(cd "$dir" && cd "$common" && pwd -P)" || return 1
+  case "$common" in
+    */.git) printf '%s\n' "${common%/.git}" ;;
+    # Submodules and separate git folders: git keeps its data somewhere else.
+    *) common="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && (cd "$common" && pwd -P) ;;
+  esac
+}
+
 factory_resolve_main_repo() {
-  local hint="${1:-}"
-  if [ -n "$hint" ] && [ -d "$hint" ]; then
-    (cd "$hint" && pwd)
-    return 0
-  fi
-  if [ -n "${FACTORY_MAIN_REPO:-}" ] && [ -d "${FACTORY_MAIN_REPO}" ]; then
-    (cd "${FACTORY_MAIN_REPO}" && pwd)
-    return 0
-  fi
-  if git rev-parse --show-toplevel >/dev/null 2>&1; then
-    local common_dir
-    common_dir="$(git rev-parse --git-common-dir 2>/dev/null || true)"
-    if [ -n "$common_dir" ] && [ "$common_dir" != ".git" ] && [ -d "$common_dir" ]; then
-      (cd "$common_dir/.." && pwd)
-      return 0
-    fi
-    git rev-parse --show-toplevel
-    return 0
-  fi
-  pwd
+  local dir="${FACTORY_MAIN_REPO:-}"
+  { [ -n "$dir" ] && [ -d "$dir" ]; } || dir="."
+  factory_main_checkout "$dir" || (cd "$dir" && pwd -P)
 }
 
 # factory_load_env [<repo>]: an explicit <repo> always wins over an inherited
-# FACTORY_MAIN_REPO and the current directory.
+# FACTORY_MAIN_REPO, FACTORY_CONFIG_FILE, and the current directory.
 factory_load_env() {
   local repo_dir="${1:-}"
   local cfg_file=""
 
   if [ -n "$repo_dir" ]; then
     [ -d "$repo_dir" ] || factory_die "repo directory not found: $repo_dir"
-    repo_dir="$(cd "$repo_dir" && pwd)"
-    export FACTORY_MAIN_REPO="$repo_dir"
+    repo_dir="$(factory_main_checkout "$repo_dir")" || factory_die "not inside a git repository: $1"
+    if [ -n "${FACTORY_CONFIG_FILE:-}" ]; then
+      factory_warn "ignoring FACTORY_CONFIG_FILE, because --repo uses the settings in $repo_dir"
+      unset FACTORY_CONFIG_FILE
+    fi
   else
     repo_dir="$(factory_resolve_main_repo)"
+  fi
+  export FACTORY_MAIN_REPO="$repo_dir"
+
+  # The env file of a worktree exports two settings of its repository. Drop them when
+  # this shell sourced the file of another repository.
+  if [ -n "${FACTORY_ENV_REPO:-}" ] && [ "$FACTORY_ENV_REPO" != "$repo_dir" ]; then
+    unset FACTORY_ENV_REPO FACTORY_DEFAULT_BRANCH FACTORY_SPEC_DIR
   fi
 
   if [ -n "${FACTORY_CONFIG_FILE:-}" ] && [ -f "${FACTORY_CONFIG_FILE}" ]; then
@@ -119,7 +125,6 @@ factory_load_env() {
     done < "$cfg_file"
   fi
 
-  export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$repo_dir}"
   export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
   export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
   export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"

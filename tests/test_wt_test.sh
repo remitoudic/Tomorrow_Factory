@@ -18,4 +18,17 @@ has "only lint configured: counts checks" "$out" "TESTS OK (9): 1 check(s) passe
 run --lint --backend; ok "requested check is missing: fails" test "$rc" != 0
 FACTORY_BACKEND_TEST_CMD=false run; ok "failing command: fails" test "$rc" != 0
 FACTORY_BACKEND_TEST_CMD="false; true" run; ok "failure in the middle of a command: fails" test "$rc" != 0
+
+export FACTORY_FRONTEND_TEST_CMD=false
+for cmd in "exit 0" "set +e; true" "exec true"; do
+  FACTORY_BACKEND_TEST_CMD="$cmd" run; ok "'$cmd' does not hide the next failing check" test "$rc" != 0
+done
+unset FACTORY_FRONTEND_TEST_CMD
+FACTORY_BACKEND_TEST_CMD="exit 0" run; has "'exit 0' counts as a passed check" "$out" "2 check(s) passed"
+for cmd in "   " "# pytest"; do
+  FACTORY_BACKEND_TEST_CMD="$cmd" run --backend; ok "command '$cmd': fails" test "$rc" != 0
+  has "command '$cmd': not configured" "$out" "FACTORY_BACKEND_TEST_CMD is not configured"
+done
+FACTORY_BACKEND_TEST_CMD="# unit tests
+echo tested" run --backend; has "comment above a command: runs it" "$out" "tested"
 finish

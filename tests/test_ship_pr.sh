@@ -57,7 +57,7 @@ write_gh_ok() {
   "mergeable": "MERGEABLE",
   "title": "feat(demo): add demo",
   "body": "Reference: Issue #9",
-  "statusCheckRollup": [{"name":"validate","conclusion":"SUCCESS","status":"COMPLETED"}]
+  "statusCheckRollup": [{"workflowName":"CI","name":"validate","conclusion":"SUCCESS","status":"COMPLETED"}]
 }
 EOF
   cat > "$TMP/gh/issue-view.json" <<'EOF'
@@ -139,7 +139,7 @@ has "PREFLIGHT fails: named" "$out" "FAIL  PREFLIGHT:"
 
 # 8. CHECKS fails when a check fails
 write_gh_ok
-jq '.statusCheckRollup = [{"name":"validate","conclusion":"FAILURE","status":"COMPLETED"}]' "$TMP/gh/pr-view.json" > "$TMP/gh/pr-view.tmp" && mv "$TMP/gh/pr-view.tmp" "$TMP/gh/pr-view.json"
+jq '.statusCheckRollup = [{"workflowName":"CI","name":"validate","conclusion":"FAILURE","status":"COMPLETED"}]' "$TMP/gh/pr-view.json" > "$TMP/gh/pr-view.tmp" && mv "$TMP/gh/pr-view.tmp" "$TMP/gh/pr-view.json"
 run_dry
 eq "CHECKS fails: exit 1" "$rc" 1
 has "CHECKS fails: named" "$out" "FAIL  CHECKS:"
@@ -158,4 +158,28 @@ run_dry
 eq "DEPLOY_RUNNING fails: exit 1" "$rc" 1
 has "DEPLOY_RUNNING fails: named" "$out" "FAIL  DEPLOY_RUNNING:"
 
+
+# 11. The checks are read again just before the merge
+write_gh_ok
+mv "$TMP/bin/gh" "$TMP/bin/gh-json"
+cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+f="$TMP/gh/pr-view.json"
+case "\$*" in
+  "pr merge"*) echo "\$*" > "$TMP/merged"; jq '.state = "MERGED" | .mergeCommit = {oid: "abc"}' "\$f" > "\$f.tmp"; mv "\$f.tmp" "\$f"; exit 0 ;;
+  *statusCheckRollup*) [ -f "$TMP/read-once" ] || { touch "$TMP/read-once"; exec "$TMP/bin/gh-json" "\$@"; }
+    [ ! -f "$TMP/fail-late" ] || { jq '.statusCheckRollup[0].conclusion = "FAILURE"' "\$f" > "\$f.tmp"; mv "\$f.tmp" "\$f"; } ;;
+esac
+exec "$TMP/bin/gh-json" "\$@"
+GH
+chmod +x "$TMP/bin/gh"
+touch "$TMP/fail-late"
+out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
+eq "check fails after the gate: exit 1" "$rc" 1
+has "check fails after the gate: the gate had passed" "$out" "ok    CI checks green"
+ok "check fails after the gate: not merged" test ! -f "$TMP/merged"
+rm "$TMP/fail-late"; write_gh_ok
+out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
+eq "all green: exit 0" "$rc" 0
+has "all green: merges the checked commit" "$(cat "$TMP/merged" 2>/dev/null)" "--squash --match-head-commit $(git -C "$WT" rev-parse HEAD)"
 finish

@@ -349,7 +349,8 @@ while IFS='|' read -r wt id br dirty pr_num pr_url head; do
   [ -n "$wt" ] || continue
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
   if [ "$wt" = "$COMPOSE_DIR" ] && [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
-    (cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
+    # Without the variables of a worktree env file that this shell may have sourced.
+    (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
     factory_say "rebuilt shared stack from $MAIN_DIR"
   fi
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then

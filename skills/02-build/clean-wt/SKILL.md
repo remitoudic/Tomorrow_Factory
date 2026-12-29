@@ -23,7 +23,7 @@ Never remove:
 - A worktree whose branch has not been merged into `origin/${FACTORY_DEFAULT_BRANCH:-main}`
 - A worktree whose pull request was merged into another branch than the default one
 - A worktree with commits added after its pull request was merged
-- A worktree with no commits of its own yet, even if an older merged pull request used the same branch name, unless its ID is passed explicitly (for example `clean_wt.sh --apply e2e`)
+- A worktree with no commits of its own yet, even if a merged pull request has the same branch name (it can be an older one), unless its ID is passed explicitly (for example `clean_wt.sh --apply e2e`). This includes branches merged by fast-forward, which look the same
 - A worktree with uncommitted **product** changes (any change to a tracked file, and any untracked file that is not a test report, a log, or `.env`)
 - A worktree that is locked, contains git submodules, or holds another git repository
 - Local branches that do not belong to a merged worktree being cleaned

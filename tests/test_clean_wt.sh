@@ -78,6 +78,18 @@ has "reused branch name: kept" "$out" "KEEP $TMP/a/wt-7 (feat/7-demo): no commit
 ok "reused branch name: worktree survives" test -d "$TMP/a/wt-7"
 out="$(FAKE_GH_OUT="$(merged "$OLD")" "$CLEAN" --dry-run 7)"
 has "reused branch name, ID passed: removed" "$out" "REMOVE $TMP/a/wt-7 "
+out="$(FAKE_GH_OUT="$(merged "$(sha 7)")" "$CLEAN" --dry-run)"
+has "reused branch name after a fast-forward merge: kept" "$out" "KEEP $TMP/a/wt-7 (feat/7-demo): no commits yet"
+
+# The shared stack runs from the worktree that is removed.
+up 8; commit "$TMP/a/wt-8" eight
+printf '#!/bin/bash\necho "%s"\n' "$TMP/a/wt-8" > "$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
+out="$(FAKE_GH_OUT="$(merged "$(sha 8)")" FACTORY_COMPOSE_PROJECT=shared FACTORY_STACK_UP_CMD="ls -d '$TMP/a/wt-8'; pwd" "$CLEAN" --apply 8)"
+has "shared stack: rebuilt from the main checkout before the removal" "$out" "$TMP/a/wt-8
+$TMP/a/app
+rebuilt shared stack from $TMP/a/app
+removed worktree $TMP/a/wt-8"
+rm "$TMP/bin/docker"
 
 # The stop script leaves a file or a commit behind after the first check.
 # It calls the real wt_down.sh first, like a configured project.

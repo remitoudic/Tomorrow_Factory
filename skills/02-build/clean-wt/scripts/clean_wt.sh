@@ -241,8 +241,8 @@ classify_worktree() {
     reason="detached HEAD"
   elif [ "$pr_state" = "OPEN" ]; then
     reason="PR #$pr_num still open"
-  elif [ -z "$ONLY_IDS" ] && [ "$head" != "$pr_head" ] && has_no_own_commits "$head"; then
-    # Also when an older merged PR used the same branch name.
+  elif [ -z "$ONLY_IDS" ] && has_no_own_commits "$head"; then
+    # Also when a merged PR has this branch name: it can be an older one.
     reason="no commits yet (pass its ID to remove it)"
   elif [ "$pr_state" = "MERGED" ]; then
     merged_pr_contains "$head" "$pr_head" "$pr_num" || reason="commits after merge of PR #$pr_num"
@@ -333,13 +333,6 @@ if [ "$APPLY" != 1 ]; then
   exit 0
 fi
 
-if [ "$REBUILD_STACK" = 1 ]; then
-  if [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
-    (cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
-    factory_say "rebuilt shared stack from $MAIN_DIR"
-  fi
-fi
-
 # True when nothing was edited or committed in <wt> since it was classified.
 unchanged_since_check() {
   [ "$(git -C "$1" rev-parse HEAD 2>/dev/null)" = "$2" ] && [ "$(worktree_dirty_kind "$1")" != "dirty" ]
@@ -355,6 +348,10 @@ stop_removal() {
 while IFS='|' read -r wt id br dirty pr_num pr_url head; do
   [ -n "$wt" ] || continue
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
+  if [ "$wt" = "$COMPOSE_DIR" ] && [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
+    (cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
+    factory_say "rebuilt shared stack from $MAIN_DIR"
+  fi
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
     # No --purge: the state folder is deleted below, once the worktree is really gone.
     "${FACTORY_WT_DOWN_SCRIPT}" "$id" || true

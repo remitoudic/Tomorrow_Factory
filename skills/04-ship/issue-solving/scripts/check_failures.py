@@ -13,8 +13,11 @@ Known entries come from ../references/known_failures.txt and support either:
 Pass the test command's exit code with --command-status. A non-zero code is
 accepted only when it is 1 (tests failed) and KNOWN failures explain it.
 
-Exit 1 when a NEW failure, a top-level error, or an unexplained command failure
-exists, 2 when no tests ran, 0 otherwise.
+A test that should have run but did not (for example after a failed serial test or
+setup project) is listed as NOT RUN. An intentional test.skip is not.
+
+Exit 1 when a NEW failure, a top-level error, a NOT RUN test, or an unexplained
+command failure exists, 2 when no tests ran, 0 otherwise.
 """
 
 import json
@@ -41,7 +44,7 @@ def load_known_rules():
     return rules
 
 
-def walk(suite, seen_files, counts, failures, suite_file=None, describe_titles=()):
+def walk(suite, seen_files, counts, failures, not_run, suite_file=None, describe_titles=()):
     cur_file = suite.get("file") or suite_file
     title = suite.get("title") or ""
     next_describes = describe_titles
@@ -66,7 +69,12 @@ def walk(suite, seen_files, counts, failures, suite_file=None, describe_titles=(
             elif status == "flaky":
                 counts["flaky"] += 1
             elif status == "skipped":
-                counts["skipped"] += 1
+                # Playwright also reports tests it never started as skipped. Only an
+                # intentional skip is expected to be skipped.
+                if test.get("expectedStatus") == "skipped":
+                    counts["skipped"] += 1
+                else:
+                    not_run.append((base_name, test.get("projectName", ""), full_title))
             elif status == "unexpected" or (
                 not status and results and results[-1].get("status") not in ("passed", "skipped")
             ):
@@ -75,7 +83,7 @@ def walk(suite, seen_files, counts, failures, suite_file=None, describe_titles=(
                 counts["passed"] += 1
 
     for child in suite.get("suites", []):
-        walk(child, seen_files, counts, failures, cur_file, next_describes)
+        walk(child, seen_files, counts, failures, not_run, cur_file, next_describes)
 
 
 def match_rule(rules, rel_path, base_name, full_title):
@@ -85,6 +93,11 @@ def match_rule(rules, rel_path, base_name, full_title):
             if title_pat is None or title_pat.lower() in full_title.lower():
                 return rule
     return None
+
+
+def print_not_run(not_run):
+    for name, project, title in not_run:
+        print(f"  NOT RUN {name} [{project}] {title}")
 
 
 def main():
@@ -100,6 +113,7 @@ def main():
     seen_files = set()
     counts = {"passed": 0, "flaky": 0, "skipped": 0}
     test_failures = []
+    not_run = []
     top_errors = []
 
     for path in paths:
@@ -113,11 +127,13 @@ def main():
                 loc_file = "<CONFIG/LOAD ERROR>"
             top_errors.append((Path(loc_file).name, "load-error", msg))
         for suite in data.get("suites", []):
-            walk(suite, seen_files, counts, test_failures)
+            walk(suite, seen_files, counts, test_failures, not_run)
 
     total = counts["passed"] + counts["flaky"] + len(test_failures)
     if total == 0 and not top_errors:
         print("NO TESTS RAN: check spec filter or Playwright project selection.")
+        print(f"The test command's exit code was {command_status}, with {len(not_run)} test(s) not started.")
+        print_not_run(not_run)
         return 2
 
     rules = load_known_rules()
@@ -139,12 +155,13 @@ def main():
     total_failed = len(test_failures) + len(top_errors)
     print(
         f"total: {total}  passed: {counts['passed']}  flaky: {counts['flaky']}  "
-        f"skipped: {counts['skipped']}  failed: {total_failed}  known: {len(old)}  NEW: {len(new)}"
+        f"skipped: {counts['skipped']}  not run: {len(not_run)}  failed: {total_failed}  known: {len(old)}  NEW: {len(new)}"
     )
     for name, project, title in old:
         print(f"  KNOWN {name} [{project}] {title}")
     for name, project, title in new:
         print(f"  NEW   {name} [{project}] {title}")
+    print_not_run(not_run)
 
     for file_pat, full_title in broad_hits:
         print(f"  WARN  broad whole-file rule matched: {file_pat} -> tighten to: {file_pat} :: {full_title}")
@@ -154,7 +171,9 @@ def main():
         if file_pat in seen_files and rule not in matched_rules:
             print(f"  STALE known_failures.txt entry passed: {raw_rule} (verify on default branch and remove)")
 
-    if new:
+    if not_run:
+        print(f"TESTS DID NOT RUN: {len(not_run)}. Fix the failure that stopped them; a known failure does not excuse them.")
+    if new or not_run:
         return 1
     if command_status != 0 and not (command_status == 1 and old):
         print(f"E2E COMMAND FAILED with exit code {command_status}, and the results do not explain why.")

@@ -36,11 +36,18 @@ def write_results(tmp_dir, specs):
     return path
 
 
-def make_spec(title, status, file_name="tests/e2e/sample.spec.ts"):
+def make_spec(title, status, file_name="tests/e2e/sample.spec.ts", expected="passed"):
     return {
         "file": file_name,
         "title": title,
-        "tests": [{"projectName": "chromium", "status": status, "results": [{"status": status}]}],
+        "tests": [
+            {
+                "projectName": "chromium",
+                "expectedStatus": expected,
+                "status": status,
+                "results": [{"status": status}],
+            }
+        ],
     }
 
 
@@ -118,9 +125,38 @@ class CheckFailuresTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             res = Path(tmp) / "empty.json"
             res.write_text(json.dumps({"errors": [], "suites": []}), encoding="utf-8")
-            rc, out = run_check(res, cmd_status=0)
+            rc, out = run_check(res, cmd_status=7)
         self.assertEqual(rc, 2)
         self.assertIn("NO TESTS RAN", out)
+        self.assertIn("exit code was 7", out)
+
+    def test_not_run_test_exits_one_despite_known_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = write_results(
+                tmp,
+                [make_spec("known broken button", "unexpected"), make_spec("later test", "skipped")],
+            )
+            rc, out = run_check(res, known_text="sample.spec.ts :: known broken button\n", cmd_status=1)
+        self.assertEqual(rc, 1)
+        self.assertIn("skipped: 0  not run: 1", out)
+        self.assertIn("NOT RUN sample.spec.ts [chromium] Sample suite > later test", out)
+
+    def test_only_not_run_tests_are_listed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = write_results(tmp, [make_spec("later test", "skipped")])
+            rc, out = run_check(res, cmd_status=0)
+        self.assertEqual(rc, 2)
+        self.assertIn("NOT RUN sample.spec.ts [chromium] Sample suite > later test", out)
+
+    def test_intentional_skip_exits_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = write_results(
+                tmp,
+                [make_spec("passes", "expected"), make_spec("later", "skipped", expected="skipped")],
+            )
+            rc, out = run_check(res, cmd_status=0)
+        self.assertEqual(rc, 0)
+        self.assertIn("skipped: 1  not run: 0", out)
 
 
 if __name__ == "__main__":

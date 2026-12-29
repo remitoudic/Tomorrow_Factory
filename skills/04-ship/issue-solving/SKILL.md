@@ -75,7 +75,7 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
    ```bash
    factory wt-e2e <id> --spec issue_<id>_<slug>.spec.ts
    ```
-   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$(factory path)/skills/04-ship/issue-solving/references/known_failures.txt`. It exits 0 only when this run wrote results, `NEW: 0`, and known failures explain a failed command. `$FACTORY_E2E_CMD` must enable the JSON reporter (`--reporter=line,json`).
+   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$(factory path)/skills/04-ship/issue-solving/references/known_failures.txt`. It exits 0 only when this run wrote results, `NEW: 0`, `not run: 0`, and known failures explain a failed command. `$FACTORY_E2E_CMD` must be a single Playwright run with the JSON reporter (`--reporter=line,json`). A test that never started counts as `not run`; an intentional `test.skip` does not.
 4. Run preflight checks before committing and after opening the PR:
    ```bash
    factory wt-preflight <id> --fix

@@ -21,7 +21,10 @@ All stack commands and environment settings come from `factory.config.env` (`FAC
 - Never weaken tests to make the suite pass: no `test.skip`, no deleted tests or assertions, no bare `waitForTimeout`, and no blind timeout increases.
 - Never change GitHub issue status; never use auto-closing keywords (`Closes #`, `Fixes #`, `Resolves #`) — use `Reference: Issue #<id>`.
 - Zero AI/agent attribution in commits or PR descriptions (`Co-authored-by`, `Signed-off-by`, "Generated with", etc.).
-- Always restore the normal local dev stack before ending the session (`$FACTORY_STACK_DOWN_CMD` followed by `$FACTORY_STACK_UP_CMD` in the main checkout if needed).
+- The stack of the main checkout is separate and keeps running. If it is down at the end of the session, start it without the worktree's variables, and never run `$FACTORY_STACK_DOWN_CMD` there, because it can delete the development data:
+  ```bash
+  (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd /path/to/main-checkout && eval "${FACTORY_STACK_UP_CMD:?take it from factory.config.env}")
+  ```
 
 ## 1. Create a Dedicated E2E Worktree
 
@@ -35,7 +38,7 @@ factory e2e-worktree --repo /path/to/repo
 
 ## 2. Run the Full Suite
 
-Start the isolated test stack with `factory wt-up e2e` (using mock/sandbox external providers and an ephemeral DB copy), source the `env` file it prints, and set `FACTORY_APP_URL=$BASE_URL`. Stop the stack with `factory wt-down e2e` when done. From inside the E2E worktree, execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository. Set `PLAYWRIGHT_JSON_OUTPUT_NAME` to a file outside the repository so the JSON reporter does not write into the log.
+Start the isolated test stack with `factory wt-up e2e` (using mock/sandbox external providers and an ephemeral DB copy), and source the `env` file it prints. Point the tests at `$BASE_URL`, but do not export `FACTORY_APP_URL`: it holds the address template for all worktrees. Stop the stack with `factory wt-down e2e` when done. From inside the E2E worktree, execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository. Set `PLAYWRIGHT_JSON_OUTPUT_NAME` to a file outside the repository so the JSON reporter does not write into the log.
 
 - On macOS, wrap long full-suite runs with `caffeinate -i` so idle sleep does not stall browser workers.
 - Count each test once (`passed`, `failed`, `flaky`, `skipped`).

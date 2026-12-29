@@ -29,7 +29,10 @@ SD="$(state_dir "$ID")"
 use_worktree_env "$ID"
 if [ -d "$WT" ]; then
   if [ -n "${FACTORY_STACK_DOWN_CMD:-}" ]; then
-    (cd "$WT" && eval "$FACTORY_STACK_DOWN_CMD") || warn "stack down command returned non-zero"
+    rc=0
+    run_stack "$WT" "$FACTORY_STACK_DOWN_CMD" || rc=$?
+    [ "$rc" != 97 ] || die "the stack was not stopped, because this could delete data of another stack"
+    [ "$rc" = 0 ] || warn "stack down command returned non-zero"
   fi
   restore_other_testing_files "$WT" "$ID"
 fi

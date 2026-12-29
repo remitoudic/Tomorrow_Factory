@@ -125,6 +125,35 @@ use_worktree_env() {
   export COMPOSE_PROJECT_NAME
 }
 
+# run_stack <folder> <command>: run a stack command for this worktree. compose_guard
+# refuses Compose calls that would touch names shared with other stacks. Returns 97
+# after a refusal. Call use_worktree_env first. A command with several steps stops at
+# the first failure, unless the caller uses `run_stack ... ||`, where bash turns that off.
+run_stack() {
+  local rc refused
+  # The guard is found through PATH, so it cannot check a full path. Only the program of a
+  # command counts (after VAR=value, sudo, env, or exec), not a folder named docker.
+  if printf '%s\n' "$2" | grep -qE '(^|[;&|(])[[:space:]]*(([A-Za-z_]+=[^[:space:]]*|sudo|env|exec)[[:space:]]+)*[^[:space:]=]*/docker(-compose[[:space:]]|[[:space:]]+(compose|-))'; then
+    warn "refused a stack command, because it calls Docker with a full path: $2"
+    return 97
+  fi
+  refused="$(mktemp)"
+  (
+    set -e
+    export PATH="$WT_SCRIPTS_DIR/compose_guard:$PATH" FACTORY_GUARD_FILE="$refused" FACTORY_GUARD_PROJECT="$COMPOSE_PROJECT_NAME"
+    cd "$1"
+    eval "$2"
+  )
+  rc=$?
+  if [ -s "$refused" ]; then
+    warn "refused a Compose command, because other stacks can share these names:"
+    sort -u "$refused" >&2
+    rc=97
+  fi
+  rm -f "$refused"
+  return "$rc"
+}
+
 find_branch() {
   local repo="$1" id="$2" num br=""
   num="$(issue_num "$id")"

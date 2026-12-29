@@ -50,6 +50,18 @@ eq "app 2 responds" "$(get "$(url 2 BASE_URL)")" app
 # shellcheck disable=SC1090,SC1091
 in_api() { ( . "$STATE/$1/env"; . "$SK/wt_lib.sh"; wt_init "$TMP/a/app"; use_worktree_env "$1"; cd "$TMP/a/wt-$1" && docker compose exec -T api sh -c "$2" ); }
 in_api 2 "echo kept > /data/note"
+in_api 1 "echo gone > /data/note"
+"$SK/wt_up.sh" 1 --reset-db >"$TMP/reset1" 2>&1; eq "--reset-db of 1 succeeds" "$?" 0
+eq "--reset-db of 1: its own data is deleted" "$(get "$(url 1 BACKEND_URL)/note")" ""
+eq "--reset-db of 1: data of 2 is kept" "$(get "$(url 2 BACKEND_URL)/note")" kept
+
+# Manual commands after sourcing the env file of worktree 1.
+manual() { ( . "$STATE/1/env"; "$@" ); }
+eq "manual docker compose: finds the two services of 1" "$(manual bash -c "cd '$TMP/a/wt-1' && docker compose ps -q | wc -l | tr -d ' '")" 2
+main_cmd="$(sed -n 's/^ *(\(unset APP_PORT.*\); cd .*FACTORY_STACK_UP_CMD:?.*/\1/p' "$ROOT/skills/03-verify/run-e2e-local/SKILL.md")"
+has "documented command for the main stack: main project and ports" "$(manual bash -c "$main_cmd; docker compose config --format json" | tr -d ' \n')" '"name":"shared-name"'
+hasnt "documented command for the main stack: no worktree port" "$(manual bash -c "$main_cmd; docker compose config")" "$(url 1 APP_PORT)"
+
 "$SK/wt_down.sh" 1 >/dev/null 2>&1
 eq "stopping 1: it no longer responds" "$(get "$(url 1 BASE_URL)")" ""
 eq "stopping 1: app 2 still responds" "$(get "$(url 2 BASE_URL)")" app
@@ -61,4 +73,11 @@ eq "--restart keeps the address" "$(url 2 BASE_URL)" "$before"
 eq "--restart keeps the data" "$(get "$(url 2 BACKEND_URL)/note")" kept
 "$SK/wt_up.sh" 2 --reset-db >"$TMP/reset" 2>&1; eq "--reset-db succeeds" "$?" 0
 eq "--reset-db deletes the data" "$(get "$(url 2 BACKEND_URL)/note")" ""
+
+# A fixed volume name would be shared with the main checkout.
+printf '    name: shared-data\n' >> "$TMP/a/wt-1/compose.yml"
+out="$("$SK/wt_up.sh" 1 2>&1)"; ok "fixed volume name: wt_up fails" test "$?" != 0
+has "fixed volume name: named" "$out" "name 'shared-data' of volume 'data'"
+eq "fixed volume name: nothing is started" "$(get "$(url 1 BASE_URL)")" ""
+ok "fixed volume name: no volume is created" test -z "$(docker volume ls -q --filter name=^shared-data\$)"
 finish

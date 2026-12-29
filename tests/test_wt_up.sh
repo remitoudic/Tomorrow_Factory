@@ -101,6 +101,7 @@ shared() { # shared <label> <expected text> <json>
   hasnt "$1: wt_down stops nothing" "$out" "RAN"
 }
 shared "fixed volume name" "name 'pgdata' of volume 'db'" "{\"name\":\"$P7\",\"volumes\":{\"db\":{\"name\":\"pgdata\"}}}"
+shared "volume of worktree 70" "name '${P7}0_db' of volume 'db'" "{\"name\":\"$P7\",\"volumes\":{\"db\":{\"name\":\"${P7}0_db\"}}}"
 shared "fixed network name" "name 'net' of network 'default'" "{\"name\":\"$P7\",\"networks\":{\"default\":{\"name\":\"net\"}}}"
 shared "fixed container name" "container_name 'db' of service 'pg'" "{\"name\":\"$P7\",\"services\":{\"pg\":{\"container_name\":\"db\"}}}"
 shared "fixed project name" "project name 'other'" '{"name":"other"}'

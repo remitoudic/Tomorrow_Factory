@@ -30,8 +30,7 @@ eq "backend address has no health path" "$(val 3 BACKEND_URL)" "http://127.0.0.1
 FACTORY_APP_URL="http://localhost:3000" up 3 --worktree-only
 has "fixed address: warning" "$out" "FACTORY_APP_URL has a fixed address"
 up 3 --worktree-only
-# shellcheck disable=SC2089,SC2090
-FACTORY_LINT_CMD='echo "url=$FACTORY_APP_URL"'; export FACTORY_LINT_CMD
+FACTORY_LINT_CMD='echo url=$FACTORY_APP_URL'; export FACTORY_LINT_CMD
 has "commands see the worktree's address" "$("$SK/wt_test.sh" 3 --lint)" "url=http://localhost:$(val 3 APP_PORT)/app"
 
 # A stack that really serves the health address.

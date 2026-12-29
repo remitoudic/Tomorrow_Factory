@@ -59,7 +59,8 @@ else
     export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
     export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
     # Like factory_state_dir in factory_env.sh.
-    export FACTORY_REPO_STATE="$FACTORY_STATE_ROOT/$(printf '%s' "$(basename "$r")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')-$(printf '%s' "$r" | cksum | cut -d ' ' -f 1)"
+    FACTORY_REPO_STATE="$FACTORY_STATE_ROOT/$(printf '%s' "$(basename "$r")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')-$(printf '%s' "$r" | cksum | cut -d ' ' -f 1)"
+    export FACTORY_REPO_STATE
   }
 fi
 

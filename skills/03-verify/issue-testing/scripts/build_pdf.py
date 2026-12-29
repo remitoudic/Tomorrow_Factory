@@ -19,21 +19,24 @@ import re
 import subprocess
 import sys
 
-try:
-    from PIL import Image
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.units import mm
-    from reportlab.lib.utils import ImageReader, simpleSplit
-    from reportlab.pdfgen import canvas
-except ImportError as exc:
-    sys.stderr.write(
-        f"Missing dependency for PDF generation ({exc}). "
-        "Install with: pip install pillow reportlab\n"
-    )
-    sys.exit(1)
-
 TITLE_FONT, TITLE_SIZE, TITLE_LEAD = "Helvetica-Bold", 13, 16
 NOTE_FONT, NOTE_SIZE, NOTE_LEAD = "Helvetica", 10, 12.5
+
+
+def load_pdf_deps():
+    try:
+        from PIL import Image
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.lib.utils import ImageReader, simpleSplit
+        from reportlab.pdfgen import canvas
+    except ImportError as exc:
+        sys.stderr.write(
+            f"Missing dependency for PDF generation ({exc}). "
+            "Install with: pip install pillow reportlab\n"
+        )
+        sys.exit(1)
+    return Image, A4, mm, ImageReader, simpleSplit, canvas
 
 
 def note_color(note):
@@ -153,6 +156,7 @@ def write_report(report_path, data, branch_override, repo_override, default_bran
 
 def main():
     args = parse_args()
+    Image, A4, mm, ImageReader, simpleSplit, canvas = load_pdf_deps()
     data = json.load(sys.stdin)
     pages = data["pages"]
     os.makedirs(os.path.dirname(os.path.abspath(data["pdfPath"])), exist_ok=True)

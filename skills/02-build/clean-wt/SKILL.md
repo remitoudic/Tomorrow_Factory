@@ -21,6 +21,8 @@ Never remove:
 - The main repository checkout
 - A worktree whose pull request is still **OPEN**
 - A worktree whose branch has not been merged into `origin/${FACTORY_DEFAULT_BRANCH:-main}`
+- A worktree with commits added after its pull request was merged
+- A worktree with no commits of its own yet, unless its ID is passed explicitly (for example `clean_wt.sh --apply e2e`)
 - A worktree with uncommitted **product** changes (anything outside test reports, logs, and local `.env` artefacts)
 - Local branches that do not belong to a merged worktree being cleaned
 

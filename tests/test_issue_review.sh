@@ -48,9 +48,10 @@ FACTORY_REVIEWERS=y FACTORY_REVIEWER_Y_CMD='echo "VERDICT: changes needed"' revi
 from run_reviewers import company, same_model
 for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Opus 5.6"), ("Claude", "opus"), ("xai/grok-4.7", "Grok"), ("google/gemini-4-neon", "Gemini Neon (High)"), ("gpt-6-codex", "gpt-6"),
              ("claude-opus-5-6[1m]", "openrouter/anthropic/claude-opus-5.6"), ("Claude Opus 5.6 (1M context)", "us.anthropic.claude-opus-5-6-v1:0"),
-             ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta")]:
+             ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta"),
+             ("Amazon Nova Pro", "us.amazon.nova-pro-v1:0"), ("amazon/nova-pro-v1", "Nova Pro"), ("Newlab Swift", "eu.newlab.swift-v2")]:
     assert same_model(a, b) and same_model(b, a), (a, b)
-for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3")]:
+for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3"), ("nova-pro", "nova-lite"), ("newlab-1", "otherlab-1"), ("newlab-pro", "gemini-pro")]:
     assert not same_model(a, b) and not same_model(b, a), (a, b)
 assert [company(m) for m in ("sonnet", "o3", "grok-4.7", "google/gemini-pro", "newlab-1")] == ["anthropic", "openai", "xai", "google", "newlab"]
 PY
@@ -100,6 +101,8 @@ review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdr
 # Two rounds at once.
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --author "Claude Opus" --repo "$APP" > "$TMP/first" 2>&1 & first=$!
 for _ in $(seq 1 50); do [ -f "$RD/bundle/started" ] && break; sleep 0.1; done
+for a in "" "--add extra gpt-6 $TMP/r1"; do review $a --reject; eq "--reject without --post ($a): refused" "$rc" 1; has "  and says why" "$out" "--reject requires --post"; done
+ok "  and the running round keeps its files" test -f "$RD/bundle/started"
 review; eq "second round at once: refused" "$rc" 1; has "  and says why" "$out" "another review of issue 9 is running"
 review --post "$TMP/sum.md" --accept x; eq "post during a round: refused" "$rc" 1
 wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -L "$RD/lock"
@@ -127,7 +130,8 @@ review; ok "round without a code change: keeps the reviews before" test -s "$RD/
 has "later round: prompt" "$(cat "$RD/bundle/prompt.md")" "This is a later round"
 review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( printf '{"headRefOid":"abc"}' > "$TMP/gh/pr-view.json"; review --post "$TMP/sum.md"; echo "$out")" "push first"
 eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
-pr; review --post "$TMP/sum.md" --reject; has "withdraw after an approval: posted" "$out" "REVIEW POSTED"
+echo keep > "$RD/comment.md"; pr; mv "$TMP/gh/pr-comment.json" "$TMP/w"; review --post "$TMP/sum.md"; eq "post fails: exit 1" "$rc" 1; eq "post fails: last comment is kept" "$(cat "$RD/comment.md")" keep; mv "$TMP/w" "$TMP/gh/pr-comment.json"
+review --post "$TMP/sum.md" --reject; has "withdraw after an approval: posted" "$out" "REVIEW POSTED"; eq "own comment files are removed" "$(find "$RD" -name 'comment.*.md')" ""
 echo unfinished >> "$WT/list.txt"; commit "$WT" unpushed; echo dirty >> "$WT/list.txt"; pushed="$(git -C "$WT" rev-parse HEAD~1)"; printf '{"headRefOid":"%s"}' "$pushed" > "$TMP/gh/pr-view.json"
 review --post "$TMP/sum.md" --reject; has "withdraw during unfinished work: for the PR's commit" "$rc $(cat "$RD/comment.md")" "0 <!-- factory-review commit=$pushed result=rejected"
 git -C "$WT" reset -q --hard "$pushed"; eq "withdraw after an approval: exit 0" "$rc" 0; has "withdraw after an approval: marker" "$(cat "$RD/comment.md")" "result=rejected -->"

@@ -48,11 +48,13 @@ COMPANIES = (
     ("anthropic", r"anthropic|claude|opus|sonnet|haiku|fable"), ("xai", r"xai|grok"), ("google", r"google|gemini|gemma"),
     ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek"), ("mistral", r"mistral|codestral|devstral"),
     ("meta", r"llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
+    ("amazon", r"amazon|\bnova\b|\btitan\b"), ("cohere", r"cohere|\bcommand\b"), ("microsoft", r"microsoft|\bphi\b"),
+    ("nvidia", r"nvidia|nemotron"), ("ibm", r"\bibm\b|granite"), ("minimax", r"minimax"),
 )
 # Only these words separate the models of one company. Names from different tools have many other
 # words, such as a provider or the context size, and a wrong "same model" is the safe mistake.
 LINES = {"opus", "sonnet", "haiku", "fable", "neon", "carbon", "hydrogen", "helium", "pro", "flash", "ultra", "gemma",
-         "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral"}
+         "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral", "lite", "micro", "premier"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -97,7 +99,11 @@ def company(model):
 
 def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses."""
-    a, b = (LINES & set(re.findall(r"[a-z]+", m.lower())) for m in (one, other))
+    words = [set(re.findall(r"[a-z]{2,}", m.lower())) for m in (one, other)]
+    known = {key for key, _ in COMPANIES}
+    if company(one) not in known and company(other) not in known:
+        return bool(words[0] & words[1])  # Nothing is known about them, so one shared word is enough.
+    a, b = (LINES & w for w in words)
     return company(one) == company(other) and (a <= b or b <= a)
 
 

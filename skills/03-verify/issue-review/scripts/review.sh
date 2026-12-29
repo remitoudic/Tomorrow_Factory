@@ -56,6 +56,7 @@ fi
 if [ "$ACTION" = run ]; then
   case "$AUTHOR" in *[A-Za-z]*) ;; *) die "--author is missing: name the AI model that wrote the code, for example --author \"Claude Opus 5\", or \"human\"" ;; esac
 fi
+[ "$REJECT" = 0 ] || [ "$ACTION" = post ] || die "--reject requires --post <summary-file>"
 [ "$REJECT" = 0 ] || [ -z "$ACCEPT" ] || die "--accept and --reject cannot be combined"
 if [ -n "$FILE" ]; then
   [ -s "$FILE" ] || die "file is missing or empty: $FILE"
@@ -190,6 +191,8 @@ case "$ACTION" in
     # Local work, such as a fix that is not finished, must not stop a withdrawal.
     [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
     [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
+    # A withdrawal can run at the same time as another post, so each one has its own file.
+    COMMENT="$RD/comment.$$.md"
     {
       printf '<!-- factory-review commit=%s result=%s -->\n## Independent Review\n\n' "$HEAD_SHA" "$RESULT"
       [ "$RESULT" = rejected ] || python3 "$REVIEW_DIR/run_reviewers.py" headline "$REVIEWS"
@@ -197,9 +200,10 @@ case "$ACTION" in
       [ "$RESULT" != accepted ] || printf '\n**Accepted with open remarks:** %s\n' "$ACCEPT"
       printf '\n'
       cat "$FILE"
-    } > "$RD/comment.md"
-    /usr/bin/env python3 -I "$SK/text_hygiene.py" "the summary" < "$RD/comment.md" || die "fix the summary and post again"
-    gh pr comment "$PR" --body-file "$RD/comment.md"
+    } > "$COMMENT"
+    /usr/bin/env python3 -I "$SK/text_hygiene.py" "the summary" < "$COMMENT" || { rm -f "$COMMENT"; die "fix the summary and post again"; }
+    gh pr comment "$PR" --body-file "$COMMENT" || { rm -f "$COMMENT"; die "could not post the review on PR #$PR"; }
+    mv -f "$COMMENT" "$RD/comment.md"
     say "REVIEW POSTED on PR #$PR ($RESULT)"
     ;;
 esac

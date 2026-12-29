@@ -2,7 +2,7 @@
 . "$(dirname "$0")/lib.sh"
 new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 "$SK/wt_up.sh" 9 demo --worktree-only >/dev/null
-JSON="$XDG_CACHE_HOME/code-factory-wt/9/e2e/results.json"; mkdir -p "$(dirname "$JSON")"
+JSON="$(state_of "$PWD")/9/e2e/results.json"; mkdir -p "$(dirname "$JSON")"
 
 # result <file> <status>: write a Playwright-style report with one test.
 result() { printf '{"suites":[{"file":"x.spec.ts","title":"x.spec.ts","specs":[{"title":"login works","file":"x.spec.ts","tests":[{"status":"%s"}]}]}]}' "$2" > "$1"; }

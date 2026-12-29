@@ -53,3 +53,6 @@ while [ \$# -gt 0 ]; do case "\$1" in -q|--jq) q="\$2"; shift ;; esac; shift; do
 jq -r "\$q" "\$f"
 GH
 }
+
+# state_of <repo>: the state folder of a repository.
+state_of() { ( . "$SK/wt_lib.sh"; wt_init "$1"; printf '%s' "$STATE_ROOT" ); }

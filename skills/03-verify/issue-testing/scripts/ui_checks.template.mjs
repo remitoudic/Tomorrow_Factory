@@ -3,7 +3,7 @@
  *
  * Copy this template to a scratch directory, customize STEPS for your target
  * application's routes/login flow, then run from the worktree root:
- *   source "${FACTORY_STATE_ROOT:-$HOME/.cache/code-factory-wt}/<id>/env"
+ *   source "$(factory wt-env <id>)"
  *   node <scratchpad>/ui_checks.mjs <issue-id>
  *
  * Captures docs/testing/issue_<id>_manual_checks/stepN.png and writes pages.json
@@ -31,7 +31,7 @@ mkdirSync(OUT, { recursive: true });
 
 let STATE_DIR =
   process.env.WT_LOG_DIR ||
-  path.join(os.homedir(), ".cache/code-factory-wt", ID);
+  path.join(os.tmpdir(), "code-factory-checks", `issue-${ID}`);
 try {
   mkdirSync(STATE_DIR, { recursive: true });
 } catch {

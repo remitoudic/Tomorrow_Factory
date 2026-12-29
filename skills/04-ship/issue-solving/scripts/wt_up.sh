@@ -4,7 +4,7 @@
 #   wt_up.sh <issue-id> [<short-title>] [--prefix feat|fix] [--worktree-only]
 #            [--restart] [--reset-db] [--repo <path>]
 #
-# Reserves free ports for the worktree, writes ${FACTORY_STATE_ROOT}/<id>/env, starts
+# Reserves free ports for the worktree, writes its env file (see wt_env.sh), starts
 # $FACTORY_STACK_UP_CMD unless --worktree-only, and waits until the app responds.
 #   --restart   run FACTORY_STACK_RESTART_CMD, or FACTORY_STACK_UP_CMD when it is empty
 #   --reset-db  run FACTORY_DB_RESET_CMD, then start the stack
@@ -106,7 +106,7 @@ fi
 
 SD="$(state_dir "$ID")"
 mkdir -p "$SD"
-/usr/bin/python3 "$WT_SCRIPTS_DIR/allocate_ports.py" "$SD/ports" "$STATE_ROOT" "${FACTORY_PORT_START:-20000}" APP_PORT BACKEND_PORT \
+/usr/bin/python3 "$WT_SCRIPTS_DIR/allocate_ports.py" "$SD/ports" "$FACTORY_STATE_ROOT" "${FACTORY_PORT_START:-20000}" APP_PORT BACKEND_PORT \
   || die "could not reserve ports for $ID"
 . "$SD/ports"
 

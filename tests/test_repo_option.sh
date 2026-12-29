@@ -29,7 +29,7 @@ has "clean_wt: uses B" "$("$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh" -
 
 # A worktree that was created next to a symlink of the checkout.
 mkdir "$TMP/links"; ln -s "$B" "$TMP/links/app"; git -C "$B" worktree add -q -b feat/5-demo "$TMP/links/wt-5" develop
-STATE="$XDG_CACHE_HOME/code-factory-wt"; mkdir -p "$STATE/5" "$STATE/55"
+STATE="$(state_of "$B")"; mkdir -p "$STATE/5" "$STATE/55"
 has "worktree elsewhere: found" "$("$SK/wt_test.sh" 5 --lint --repo "$TMP/links/app")" "$TMP/links/wt-5"
 has "worktree elsewhere: wt_up reuses it" "$("$SK/wt_up.sh" 5 --worktree-only --repo "$B")" "reusing worktree $TMP/links/wt-5"
 out="$("$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh" --apply --repo "$TMP/links/app")"
@@ -70,7 +70,7 @@ mkdir "$TMP/plain"; out="$(settings "$TMP/plain")"
 eq "folder outside git: error" "$out" "ERROR: not inside a git repository, or its main checkout is unknown: $TMP/plain"
 
 "$SK/wt_up.sh" 2 demo --worktree-only >/dev/null
-after_a() { ( . "$XDG_CACHE_HOME/code-factory-wt/2/env"; "$@" ); }
+after_a() { ( . "$(state_of "$A")/2/env"; "$@" ); }
 has "env file of A: names A's branch for the skills" "$(after_a env)" "FACTORY_DEFAULT_BRANCH=main"
 eq "env file of A sourced, then --repo B: B's settings" "$(after_a settings "$B")" "$want"
 has "env file of A sourced, then A: A's settings" "$(after_a settings "$A")" "$A main"

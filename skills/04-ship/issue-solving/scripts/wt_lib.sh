@@ -58,6 +58,9 @@ else
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
     export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
     export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
+    # Like factory_state_dir in factory_env.sh.
+    FACTORY_REPO_STATE="$FACTORY_STATE_ROOT/$(printf '%s' "$(basename "$r")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')-$(printf '%s' "$r" | cksum | cut -d ' ' -f 1)"
+    export FACTORY_REPO_STATE
   }
 fi
 
@@ -67,7 +70,7 @@ fi
 wt_init() {
   load_env "${1:-}"
   MAIN="$FACTORY_MAIN_REPO"
-  STATE_ROOT="$FACTORY_STATE_ROOT"
+  STATE_ROOT="$FACTORY_REPO_STATE"
   case "$FACTORY_WORKTREE_ROOT" in
     /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
     *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
@@ -81,8 +84,25 @@ issue_num() {
   printf '%s' "${num:-0}"
 }
 
+# state_dir <id>: the state folder of a worktree. Moves it from the old layout, where all
+# repositories shared one folder, when its env file names a worktree of this repository.
 state_dir() {
+  local old="$FACTORY_STATE_ROOT/$1" wt
+  if [ ! -e "$STATE_ROOT/$1" ] && [ -f "$old/env" ]; then
+    wt="$(sed -n 's/^export WT_DIR="\(.*\)"$/\1/p' "$old/env")"
+    if [ -d "$wt" ] && [ "$(git_data_dir "$wt")" = "$(git_data_dir "$MAIN")" ]; then
+      mkdir -p "$STATE_ROOT"
+      mv "$old" "$STATE_ROOT/$1"
+      { grep -v '^export WT_LOG_DIR=' "$STATE_ROOT/$1/env"; printf 'export WT_LOG_DIR="%s"\n' "$STATE_ROOT/$1"; } > "$STATE_ROOT/$1/env.new"
+      mv "$STATE_ROOT/$1/env.new" "$STATE_ROOT/$1/env"
+    fi
+  fi
   printf '%s/%s' "$STATE_ROOT" "$1"
+}
+
+# git_data_dir <dir>: the git folder that a checkout shares with its worktrees.
+git_data_dir() {
+  (cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) 2>/dev/null
 }
 
 # wt_dir <id>: the folder of a worktree. An existing one can be elsewhere, for example

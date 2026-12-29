@@ -55,7 +55,7 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
 - `--worktree-only`: creates/reuses the worktree and symlinks `node_modules` if present without starting services.
 - `--restart`: restarts the worktree stack after backend/worker edits.
 - `--reset-db`: runs `FACTORY_DB_RESET_CMD`, which deletes the worktree's data, and starts the stack again.
-- Ports are reserved per worktree and kept across restarts. Always use `$BASE_URL` and `$BACKEND_URL` from the `env` file, never a fixed address.
+- Ports are reserved per worktree and kept across restarts. Always use `$BASE_URL` and `$BACKEND_URL` from the `env` file, never a fixed address. The file also sets `COMPOSE_PROJECT_NAME`, so `docker compose` commands reach only this worktree's stack. Unset `APP_PORT`, `BACKEND_PORT`, and `COMPOSE_PROJECT_NAME` before you run commands in the main checkout.
 - `factory wt-down <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
 
 ## Phase 1: Description (`/issue-description`)

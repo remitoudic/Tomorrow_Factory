@@ -125,6 +125,16 @@ use_worktree_env() {
   export COMPOSE_PROJECT_NAME
 }
 
+# isolated_stack <command>...: fail when a command starts or stops Compose resources
+# that other stacks share. Call use_worktree_env first, and run it in the worktree.
+isolated_stack() {
+  local found
+  found="$(/usr/bin/python3 "$WT_SCRIPTS_DIR/check_compose.py" "$@")" && return 0
+  warn "the Compose file has fixed names that all worktrees and the main checkout share:"
+  printf '%s\n' "$found" | sed 's/^/  /' >&2
+  return 1
+}
+
 find_branch() {
   local repo="$1" id="$2" num br=""
   num="$(issue_num "$id")"

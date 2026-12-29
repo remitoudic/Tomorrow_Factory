@@ -63,7 +63,53 @@ has ".env not ignored: warning" "$out" ".env was not copied"
 echo .env > .gitignore; git add .gitignore; git commit -qm ignore; git push -q origin main
 up 6 demo --worktree-only; ok ".env ignored: copied" test -f "$TMP/a/wt-6/.env"
 
-for o in $(grep -rhoE 'wt_up\.sh[^`]*' "$ROOT/skills" --include=*.md | grep -oE -- '--[a-z-]+' | sort -u); do
+# Fixed addresses: another app could answer there.
+export FACTORY_STACK_UP_CMD='echo STARTED'
+for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
+  out="$(export "$setting=http://localhost:3000/health"; "$SK/wt_up.sh" 7 demo 2>&1)"; rc=$?
+  ok "fixed $setting: fails" test "$rc" != 0
+  has "fixed $setting: named" "$out" "$setting has a fixed address"
+  hasnt "fixed $setting: starts nothing" "$out" "STARTED"
+done
+FACTORY_BACKEND_URL="http://localhost:8000" up 7 demo --worktree-only
+eq "fixed address with --worktree-only: only a warning" "$rc" 0
+FACTORY_HEALTH_URL="localhost:{BACKEND_PORT}/health" up 7 --worktree-only
+eq "health address without http://: backend has no path" "$(val 7 BACKEND_URL)" "localhost:$(val 7 BACKEND_PORT)"
+
+export FACTORY_STACK_DOWN_CMD='echo STOPPED' FACTORY_HEALTH_TIMEOUT_SECONDS=1
+up 7 --restart
+hasnt "--restart without a restart command: never runs the stop command" "$out" "STOPPED"
+has "--restart without a restart command: runs the start command" "$out" "STARTED"
+FACTORY_STACK_RESTART_CMD='echo RESTARTED' up 7 --restart
+has "--restart: runs the restart command" "$out" "RESTARTED"
+hasnt "--restart: does not run the start command" "$out" "STARTED
+STARTED"
+
+# Compose files with names that all stacks share. The fake docker prints $COMPOSE_JSON.
+printf '#!/bin/bash\necho "$*" >> "%s"\ncase "$*" in *config*) printf "%%s" "$COMPOSE_JSON" ;; *) echo "RAN $*" ;; esac\n' "$TMP/docker.log" > "$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
+P7="$(val 7 COMPOSE_PROJECT_NAME)"
+has "env file: names the Compose project" "$P7" "wt-app-"
+export FACTORY_STACK_UP_CMD='cd . && docker compose -f "my stack.yml" --profile dev up -d' FACTORY_STACK_DOWN_CMD="docker compose down -v"
+shared() { # shared <label> <expected text> <json>
+  export COMPOSE_JSON="$3"; up 7
+  ok "$1: fails" test "$rc" != 0
+  has "$1: named" "$out" "$2"; hasnt "$1: starts nothing" "$out" "RAN"
+  out="$("$SK/wt_down.sh" 7 2>&1)"; ok "$1: wt_down fails" test "$?" != 0
+  hasnt "$1: wt_down stops nothing" "$out" "RAN"
+}
+shared "fixed volume name" "name 'pgdata' of volume 'db'" "{\"name\":\"$P7\",\"volumes\":{\"db\":{\"name\":\"pgdata\"}}}"
+shared "fixed network name" "name 'net' of network 'default'" "{\"name\":\"$P7\",\"networks\":{\"default\":{\"name\":\"net\"}}}"
+shared "fixed container name" "container_name 'db' of service 'pg'" "{\"name\":\"$P7\",\"services\":{\"pg\":{\"container_name\":\"db\"}}}"
+shared "fixed project name" "project name 'other'" '{"name":"other"}'
+has "Compose is read with the flags of the command" "$(cat "$TMP/docker.log")" "compose -f my stack.yml --profile dev config --format json"
+export COMPOSE_JSON="{\"name\":\"$P7\",\"services\":{\"pg\":{}},\"volumes\":{\"db\":{\"name\":\"${P7}_db\"},\"cache\":{\"name\":\"cache\",\"external\":true}},\"networks\":{\"default\":{\"name\":\"${P7}_default\"}}}"
+up 7; has "own names and an external volume: starts" "$out" "RAN compose -f my stack.yml"
+has "own names: wt_down stops" "$("$SK/wt_down.sh" 7 2>&1)" "RAN compose down -v"
+rm "$TMP/bin/docker"
+
+# Options in lines about wt_up, and in the list that explains them.
+opts="$(grep -rhE 'wt_up\.sh|wt-up' "$ROOT/skills" --include=*.md | grep -oE '(wt_up\.sh|wt-up)[^|]*' | sed -E 's/(wt_down|wt_test|wt_e2e|clean_wt|ship_pr).*//' | grep -oE -- '--[a-z]+(-[a-z]+)*'; grep -hoE '^- `--[a-z-]+' "$ROOT/skills/04-ship/issue-solving/SKILL.md" | grep -oE -- '--[a-z-]+')"
+for o in --restart --reset-db $(printf '%s\n' "$opts" | sort -u); do
   ok "documented option $o exists" grep -q -- "    $o)" "$SK/wt_up.sh"
 done
 finish

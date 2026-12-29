@@ -6,7 +6,7 @@
 #
 # Reserves free ports for the worktree, writes ${FACTORY_STATE_ROOT}/<id>/env, starts
 # $FACTORY_STACK_UP_CMD unless --worktree-only, and waits until the app responds.
-#   --restart   restart the stack (FACTORY_STACK_RESTART_CMD, or stop and start)
+#   --restart   run FACTORY_STACK_RESTART_CMD, or FACTORY_STACK_UP_CMD when it is empty
 #   --reset-db  run FACTORY_DB_RESET_CMD, then start the stack
 # Compatible with macOS bash 3.2.
 set -euo pipefail
@@ -38,6 +38,16 @@ if [ "$RESET_DB" = 1 ]; then
   [ "$WORKTREE_ONLY" = 0 ] || die "--reset-db cannot be combined with --worktree-only"
   [ -n "${FACTORY_DB_RESET_CMD:-}" ] || die "--reset-db needs FACTORY_DB_RESET_CMD in factory.config.env"
 fi
+
+# With a fixed address, any other app that answers there would look like this stack.
+for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
+  eval "value=\${$setting:-}"
+  case "$value" in
+    ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) continue ;;
+  esac
+  problem="$setting has a fixed address ($value), so all worktrees share it; use {APP_PORT} or {BACKEND_PORT}"
+  if [ "$WORKTREE_ONLY" = 1 ] || [ -z "${FACTORY_STACK_UP_CMD:-}" ]; then warn "$problem"; else die "$problem"; fi
+done
 
 [ -d "$MAIN/.git" ] || [ -f "$MAIN/.git" ] || die "git checkout not found: $MAIN"
 
@@ -90,21 +100,13 @@ mkdir -p "$SD"
   || die "could not reserve ports for $ID"
 . "$SD/ports"
 
-for setting in FACTORY_APP_URL FACTORY_HEALTH_URL; do
-  value=""
-  eval "value=\${$setting:-}"
-  case "$value" in
-    ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) ;;
-    *) warn "$setting has a fixed address ($value), so all worktrees share it; use {APP_PORT} or {BACKEND_PORT}" ;;
-  esac
-done
 BASE_URL="http://localhost:$APP_PORT"
 [ -z "${FACTORY_APP_URL:-}" ] || BASE_URL="$(fill_ports "$FACTORY_APP_URL")"
 HEALTH_URL="$(fill_ports "${FACTORY_HEALTH_URL:-$BASE_URL}")"
 if [ -n "${FACTORY_BACKEND_URL:-}" ]; then
   BACKEND_URL="$(fill_ports "$FACTORY_BACKEND_URL")"
 elif [ -n "${FACTORY_HEALTH_URL:-}" ]; then
-  BACKEND_URL="$(printf '%s' "$HEALTH_URL" | sed -E 's#^([a-z]+://[^/]+).*#\1#')"
+  BACKEND_URL="$(printf '%s' "$HEALTH_URL" | sed -E 's#^(([a-z]+://)?[^/]+).*#\1#')"
 else
   BACKEND_URL="http://localhost:$BACKEND_PORT"
 fi
@@ -115,6 +117,7 @@ export WT_DIR="$WT"
 export WT_LOG_DIR="$SD"
 export APP_PORT="$APP_PORT"
 export BACKEND_PORT="$BACKEND_PORT"
+export COMPOSE_PROJECT_NAME="$(compose_project "$ID")"
 export BASE_URL="$BASE_URL"
 export BACKEND_URL="$BACKEND_URL"
 export HEALTH_URL="$HEALTH_URL"
@@ -130,18 +133,15 @@ if [ "$WORKTREE_ONLY" = 1 ]; then
 fi
 
 use_worktree_env "$ID"
+START_CMD="${FACTORY_STACK_UP_CMD:-}"
+if [ "$RESTART" = 1 ] && [ "$RESET_DB" = 0 ]; then
+  # Never fall back to the stop command: it can delete the data.
+  START_CMD="${FACTORY_STACK_RESTART_CMD:-$START_CMD}"
+fi
+(cd "$WT" && isolated_stack "$START_CMD" "${FACTORY_DB_RESET_CMD:-}") || die "nothing was started; remove these names from the Compose file"
 if [ "$RESET_DB" = 1 ]; then
   say "resetting data: $FACTORY_DB_RESET_CMD"
   (cd "$WT" && eval "$FACTORY_DB_RESET_CMD") || die "FACTORY_DB_RESET_CMD failed"
-fi
-
-START_CMD="${FACTORY_STACK_UP_CMD:-}"
-if [ "$RESTART" = 1 ] && [ "$RESET_DB" = 0 ]; then
-  if [ -n "${FACTORY_STACK_RESTART_CMD:-}" ]; then
-    START_CMD="$FACTORY_STACK_RESTART_CMD"
-  elif [ -n "${FACTORY_STACK_DOWN_CMD:-}" ]; then
-    (cd "$WT" && eval "$FACTORY_STACK_DOWN_CMD") || true
-  fi
 fi
 
 if [ -z "$START_CMD" ]; then

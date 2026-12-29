@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Scan repository text files for accidental secrets, PII, local home paths,
 # live cloud resource links, or non-private hardcoded IPv4 addresses.
+# Prints the file, line, and type of a finding, never its value: CI logs are public.
 # Compatible with macOS bash 3.2.
 set -euo pipefail
 
@@ -19,9 +20,17 @@ SKIP_SELF = os.path.join("scripts", "verify_sanitized.sh")
 PATTERNS = [
     ("local-home-path", re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")),
     ("private-key", re.compile(r"BEGIN [A-Z0-9 ]*PRIVATE KEY")),
-    ("github-token", re.compile(r"\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")),
+    ("github-token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")),
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("api-secret-sk", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
+    # With hyphens or underscores, a known prefix or a digit is needed, so that ordinary
+    # hyphenated words are not reported.
+    ("api-secret-sk", re.compile(
+        r"\bsk-(?:[A-Za-z0-9]{20,}"
+        r"|(?:ant|proj|svcacct|admin|or|live|test)-[A-Za-z0-9_-]{16,}"
+        r"|(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{32,})")),
+    ("google-api-key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}")),
+    ("slack-token", re.compile(r"\b(?:xox[a-z](?:\.xox[a-z])?|xapp)-[A-Za-z0-9-]{10,}")),
+    ("slack-webhook", re.compile(r"hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}")),
     ("personal-email", re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail\.com|yahoo\.[a-z.]+|outlook\.com|hotmail\.com|icloud\.com)\b", re.I)),
     ("eu-iban", re.compile(r"\b(?:DE|FR|NL|ES|IT|AT|CH|BE)[0-9]{2}[A-Z0-9]{11,26}\b")),
     ("google-resource-url", re.compile(r"https?://(?:docs\.google\.com/(?:spreadsheets|document)/d|drive\.google\.com/drive/folders)/[A-Za-z0-9_-]{15,}")),
@@ -65,7 +74,8 @@ for root, dirs, files in os.walk(repo_root):
     for fname in sorted(files):
         full_path = os.path.join(root, fname)
         rel_path = os.path.relpath(full_path, repo_root)
-        if rel_path == SKIP_SELF:
+        # In a git worktree, .git is a file that holds a local path.
+        if rel_path in (SKIP_SELF, ".git"):
             continue
         try:
             with open(full_path, "rb") as fh:
@@ -80,11 +90,11 @@ for root, dirs, files in os.walk(repo_root):
         for lineno, line in enumerate(text.splitlines(), start=1):
             for label, rx in PATTERNS:
                 if rx.search(line):
-                    findings.append((rel_path, lineno, label, line.strip()[:120]))
+                    findings.append((rel_path, lineno, label, "[REDACTED]"))
             for m in IPV4_RE.finditer(line):
                 ip = m.group(1)
                 if not is_allowed_ipv4(ip):
-                    findings.append((rel_path, lineno, "public-ipv4", f"{ip} in: {line.strip()[:100]}"))
+                    findings.append((rel_path, lineno, "public-ipv4", "[REDACTED]"))
 
 if findings:
     print(f"SANITIZATION FAILED: {len(findings)} finding(s) across {scanned} file(s):", file=sys.stderr)

@@ -26,7 +26,7 @@ type: feature
 
 1. Add optional config keys to `factory.config.example.env` (`FACTORY_SECRET_SCAN_CMD`, `FACTORY_SAST_CMD`, `FACTORY_DEP_AUDIT_CMD`, `FACTORY_SECURITY_FAIL_LEVEL=HIGH`).
 2. Create `skills/03-verify/security-gate/SKILL.md` and `skills/03-verify/security-gate/scripts/security_gate.sh` (macOS bash 3.2 compatible) that sources `scripts/factory_env.sh`.
-3. Implement redacted output formatting so matched secrets are masked (`[REDACTED]`) in stdout and CI logs.
+3. Reuse the patterns and the redacted output of `scripts/verify_sanitized.sh`, so that matched secrets are masked (`[REDACTED]`) in stdout and CI logs.
 4. Integrate `security_gate.sh` into `wt_preflight.sh` (fast secret + SAST check) and `ship_pr.sh` (full security gate).
 5. Register `security-gate` in `factory.manifest.yaml`.
 

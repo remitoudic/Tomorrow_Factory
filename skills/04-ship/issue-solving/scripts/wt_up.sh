@@ -47,6 +47,7 @@ fi
 
 # With a fixed address, any other app that answers there would look like this stack.
 for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
+  value=""
   eval "value=\${$setting:-}"
   case "$value" in
     ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) continue ;;

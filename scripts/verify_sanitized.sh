@@ -17,19 +17,22 @@ repo_root = sys.argv[1]
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".pytest_cache", ".worktrees"}
 SKIP_SELF = os.path.join("scripts", "verify_sanitized.sh")
 
+# The start of a key. It can follow an escaped line break such as \\n.
+START = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
 PATTERNS = [
     ("local-home-path", re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")),
     ("private-key", re.compile(r"BEGIN [A-Z0-9 ]*PRIVATE KEY")),
-    ("github-token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")),
-    ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("github-token", re.compile(START + r"(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")),
+    ("aws-access-key", re.compile(START + r"AKIA[0-9A-Z]{16}\b")),
     # Without hyphens, or with a long part that has letters and digits. Ordinary hyphenated
-    # words do not have such a part. A key can follow an escaped line break.
+    # words do not have such a part. Short random keys mix upper case, lower case, and digits.
     ("api-secret-sk", re.compile(
-        r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk-(?:[A-Za-z0-9]{20,}"
+        START + r"sk-(?:[A-Za-z0-9]{20,}"
+        r"|(?=[A-Za-z_-]*[0-9])(?=[a-z0-9_-]*[A-Z])(?=[A-Z0-9_-]*[a-z])[A-Za-z0-9_-]{20,}"
         r"|(?:[A-Za-z0-9_-]*-)?(?=[A-Za-z_]*[0-9])(?=[0-9_]*[A-Za-z])[A-Za-z0-9_]{16,})")),
-    ("stripe-key", re.compile(r"(?<![A-Za-z0-9])[rs]k_(?:live|test)_[A-Za-z0-9]{16,}")),
-    ("google-api-key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}")),
-    ("slack-token", re.compile(r"\b(?:xox[abcdeprs](?:\.xox[a-z])?|xapp)-(?=[A-Za-z-]*[0-9])[A-Za-z0-9-]{10,}")),
+    ("stripe-key", re.compile(START + r"[rs]k_(?:live|test)_[A-Za-z0-9]{16,}")),
+    ("google-api-key", re.compile(START + r"AIza[A-Za-z0-9_-]{35}")),
+    ("slack-token", re.compile(START + r"(?:xox[abcdeprs](?:\.xox[a-z])?|xapp)-(?=[A-Za-z-]*[0-9])[A-Za-z0-9-]{10,}")),
     ("slack-webhook", re.compile(r"hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}")),
     ("personal-email", re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail\.com|yahoo\.[a-z.]+|outlook\.com|hotmail\.com|icloud\.com)\b", re.I)),
     ("eu-iban", re.compile(r"\b(?:DE|FR|NL|ES|IT|AT|CH|BE)[0-9]{2}[A-Z0-9]{11,26}\b")),

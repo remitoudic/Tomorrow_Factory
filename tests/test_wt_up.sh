@@ -17,12 +17,12 @@ before="$(cat "$STATE/1/ports")"; up 1 --worktree-only
 eq "second run keeps the ports" "$(cat "$STATE/1/ports")" "$before"
 
 # Parallel reservations and a port that is already in use.
-/usr/bin/python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",23100)); s.listen(); print("up",flush=True); time.sleep(30)' > "$TMP/busy" & BUSY=$!
-until [ -s "$TMP/busy" ]; do sleep 0.1; done
-pids=""; for i in 1 2 3 4 5 6 7 8; do "$SK/allocate_ports.py" "$STATE/p$i/ports" "$STATE" 23100 APP_PORT BACKEND_PORT & pids="$pids $!"; done; wait $pids
+/usr/bin/python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(s.getsockname()[1],flush=True); time.sleep(30)' > "$TMP/busy" & BUSY=$!
+until [ -s "$TMP/busy" ] || ! kill -0 "$BUSY" 2>/dev/null; do sleep 0.1; done; PORT="$(cat "$TMP/busy")"
+pids=""; for i in 1 2 3 4 5 6 7 8; do "$SK/allocate_ports.py" "$STATE/p$i/ports" "$STATE" "$PORT" APP_PORT BACKEND_PORT & pids="$pids $!"; done; wait $pids
 n="$(cat "$STATE"/p*/ports | cut -d= -f2 | sort -u | wc -l | tr -d ' ')"
 eq "eight parallel runs: sixteen different ports" "$n" 16
-hasnt "a port in use is skipped" "$(cat "$STATE"/p*/ports)" "=23100"
+hasnt "a port in use is skipped" "$(cat "$STATE"/p*/ports)" "=$PORT"
 kill "$BUSY" 2>/dev/null; wait "$BUSY" 2>/dev/null
 
 export FACTORY_APP_URL="http://localhost:{APP_PORT}/app" FACTORY_HEALTH_URL="http://127.0.0.1:{BACKEND_PORT}/health"

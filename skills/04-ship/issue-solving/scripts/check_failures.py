@@ -95,6 +95,11 @@ def match_rule(rules, rel_path, base_name, full_title):
     return None
 
 
+def print_not_run(not_run):
+    for name, project, title in not_run:
+        print(f"  NOT RUN {name} [{project}] {title}")
+
+
 def main():
     paths = sys.argv[1:]
     command_status = 0
@@ -128,6 +133,7 @@ def main():
     if total == 0 and not top_errors:
         print("NO TESTS RAN: check spec filter or Playwright project selection.")
         print(f"The test command's exit code was {command_status}, with {len(not_run)} test(s) not started.")
+        print_not_run(not_run)
         return 2
 
     rules = load_known_rules()
@@ -155,8 +161,7 @@ def main():
         print(f"  KNOWN {name} [{project}] {title}")
     for name, project, title in new:
         print(f"  NEW   {name} [{project}] {title}")
-    for name, project, title in not_run:
-        print(f"  NOT RUN {name} [{project}] {title}")
+    print_not_run(not_run)
 
     for file_pat, full_title in broad_hits:
         print(f"  WARN  broad whole-file rule matched: {file_pat} -> tighten to: {file_pat} :: {full_title}")

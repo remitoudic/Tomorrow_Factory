@@ -141,6 +141,13 @@ class CheckFailuresTest(unittest.TestCase):
         self.assertIn("skipped: 0  not run: 1", out)
         self.assertIn("NOT RUN sample.spec.ts [chromium] Sample suite > later test", out)
 
+    def test_only_not_run_tests_are_listed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            res = write_results(tmp, [make_spec("later test", "skipped")])
+            rc, out = run_check(res, cmd_status=0)
+        self.assertEqual(rc, 2)
+        self.assertIn("NOT RUN sample.spec.ts [chromium] Sample suite > later test", out)
+
     def test_intentional_skip_exits_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             res = write_results(

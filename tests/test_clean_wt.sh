@@ -3,7 +3,8 @@
 CLEAN="$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh"
 new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 up() { "$SK/wt_up.sh" "$1" demo --worktree-only >/dev/null; }
-merged() { printf '[{"number":5,"state":"MERGED","url":"u","headRefOid":"%s"}]' "$1"; }
+# merged <head> [<base>]: the answer of gh for one merged PR.
+merged() { printf '[{"number":5,"state":"MERGED","url":"u","headRefOid":"%s","baseRefName":"%s"}]' "$1" "${2:-main}"; }
 sha() { git -C "$TMP/a/wt-$1" rev-parse HEAD; }
 
 up 1
@@ -42,4 +43,56 @@ ok "other worktrees stay" test -d "$TMP/a/wt-1" -a -d "$TMP/a/wt-2"
 up 4; commit "$TMP/a/wt-4" four; echo x > "$TMP/a/wt-4/new.txt"
 out="$(FAKE_GH_OUT="$(merged "$(sha 4)")" "$CLEAN" --dry-run 4)"
 has "uncommitted file: kept" "$out" "uncommitted product changes"
+
+# A tracked file in an artefact folder is work, not an artefact.
+mkdir reports; echo a > reports/r.txt; git add -A; git commit -qm reports; git push -q origin main
+up 5; commit "$TMP/a/wt-5" five; echo edited >> "$TMP/a/wt-5/reports/r.txt"
+out="$(FAKE_GH_OUT="$(merged "$(sha 5)")" "$CLEAN" --apply 5)"
+has "tracked file in reports/ edited: kept" "$out" "KEEP $TMP/a/wt-5 (feat/5-demo): uncommitted product changes"
+eq "tracked file in reports/ edited: edit survives" "$(tail -1 "$TMP/a/wt-5/reports/r.txt")" edited
+git -C "$TMP/a/wt-5" checkout -q reports/r.txt; git -C "$TMP/a/wt-5" mv five.txt reports/five.txt
+out="$(FAKE_GH_OUT="$(merged "$(sha 5)")" "$CLEAN" --dry-run 5)"
+has "tracked file moved into reports/: kept" "$out" "uncommitted product changes"
+git -C "$TMP/a/wt-5" reset -q --hard; echo x > "$TMP/a/wt-5/reports/new report.txt"; echo x > "$TMP/a/wt-5/run.log"
+out="$(FAKE_GH_OUT="$(merged "$(sha 5)")" "$CLEAN" --apply 5)"; rc=$?
+eq "only untracked artefacts: succeeds" "$rc" 0
+ok "only untracked artefacts: removed" test ! -d "$TMP/a/wt-5"
+ok "only untracked artefacts: branch deleted" test -z "$(git branch --list feat/5-demo)"
+
+up 6; commit "$TMP/a/wt-6" six; git -C "$TMP/a/wt-6" config status.showUntrackedFiles no; echo x > "$TMP/a/wt-6/new.py"
+out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --dry-run 6)"
+git config --unset status.showUntrackedFiles
+has "untracked files hidden by git settings: kept" "$out" "uncommitted product changes"
+rm "$TMP/a/wt-6/new.py"
+out="$(FAKE_GH_OUT="$(merged "$(sha 6)" develop)" "$CLEAN" --apply 6)"
+has "PR merged into develop: kept" "$out" "KEEP $TMP/a/wt-6 (feat/6-demo): not merged into origin/main"
+ok "PR merged into develop: worktree and branch survive" test -d "$TMP/a/wt-6" -a -n "$(git branch --list feat/6-demo)"
+out="$(FAKE_GH_OUT="$(merged 1111111111111111111111111111111111111111 | tr -d ']'),$(merged "$(sha 6)" | tr -d '[')" "$CLEAN" --dry-run 6)"
+has "several merged PRs: the one with this commit counts" "$out" "REMOVE $TMP/a/wt-6 "
+
+# A new worktree on the branch name of an older, squash-merged PR.
+git checkout -q -b old; commit . old; OLD="$(git rev-parse HEAD)"; git checkout -q main; git push -q origin main
+up 7
+out="$(FAKE_GH_OUT="$(merged "$OLD")" "$CLEAN" --apply)"
+has "reused branch name: kept" "$out" "KEEP $TMP/a/wt-7 (feat/7-demo): no commits yet"
+ok "reused branch name: worktree survives" test -d "$TMP/a/wt-7"
+out="$(FAKE_GH_OUT="$(merged "$OLD")" "$CLEAN" --dry-run 7)"
+has "reused branch name, ID passed: removed" "$out" "REMOVE $TMP/a/wt-7 "
+
+# The stop script leaves a file or a commit behind after the first check.
+down() { printf '#!/bin/bash\n%s\n' "$1" > "$TMP/down.sh"; chmod +x "$TMP/down.sh"; }
+STATE="$XDG_CACHE_HOME/code-factory-wt/6"; mkdir -p "$STATE"
+down "echo x > '$TMP/a/wt-6/late.py'"
+out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" "$CLEAN" --apply 6 2>&1)"; rc=$?
+eq "file appears after the check: exit code 1" "$rc" 1
+has "file appears after the check: explained" "$out" "KEEP $TMP/a/wt-6: it changed after the check"
+ok "file appears after the check: file, branch, and state survive" test -f "$TMP/a/wt-6/late.py" -a -n "$(git branch --list feat/6-demo)" -a -d "$STATE"
+rm "$TMP/a/wt-6/late.py"
+down "cd '$TMP/a/wt-6' && echo x > c.txt && git add -A && git commit -qm late"
+out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" "$CLEAN" --apply 6 2>&1)"
+ok "commit appears after the check: worktree and branch survive" test -f "$TMP/a/wt-6/c.txt" -a "$(git rev-parse feat/6-demo)" = "$(sha 6)"
+git worktree lock "$TMP/a/wt-6"
+out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --apply 6 2>&1)"; rc=$?
+eq "git refuses the removal: exit code 1" "$rc" 1
+ok "git refuses the removal: worktree and branch survive" test -d "$TMP/a/wt-6" -a -n "$(git branch --list feat/6-demo)"
 finish

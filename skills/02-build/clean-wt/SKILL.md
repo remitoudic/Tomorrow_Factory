@@ -21,12 +21,13 @@ Never remove:
 - The main repository checkout
 - A worktree whose pull request is still **OPEN**
 - A worktree whose branch has not been merged into `origin/${FACTORY_DEFAULT_BRANCH:-main}`
+- A worktree whose pull request was merged into another branch than the default one
 - A worktree with commits added after its pull request was merged
-- A worktree with no commits of its own yet, unless its ID is passed explicitly (for example `clean_wt.sh --apply e2e`)
-- A worktree with uncommitted **product** changes (anything outside test reports, logs, and local `.env` artefacts)
+- A worktree with no commits of its own yet, even if an older merged pull request used the same branch name, unless its ID is passed explicitly (for example `clean_wt.sh --apply e2e`)
+- A worktree with uncommitted **product** changes (any change to a tracked file, and any untracked file that is not a test report, a log, or `.env`)
 - Local branches that do not belong to a merged worktree being cleaned
 
-A dirty worktree that holds only test artefacts (`tests/e2e/test-results/`, `playwright-report/`, `reports/`, `screenshots/`, `*.log`, `.env`) is safe to force-remove once its PR is merged.
+A dirty worktree that holds only **untracked** test artefacts (`tests/e2e/test-results/`, `playwright-report/`, `reports/`, `screenshots/`, `*.log`, `.env`) is safe to force-remove once its PR is merged.
 
 ## Usage
 
@@ -45,6 +46,8 @@ A dirty worktree that holds only test artefacts (`tests/e2e/test-results/`, `pla
    ```
 
 If `FACTORY_COMPOSE_PROJECT` is configured and a running container is bind-mounted on a worktree scheduled for removal, `clean_wt.sh` rebuilds the shared stack from the main checkout **before** deleting that worktree.
+
+With `--apply`, each worktree is checked again just before it is removed. If it changed in the meantime, or git refuses to remove it, the worktree, its branch, and its state folder stay, and the script exits with code 1. Never remove such a worktree with `--force` yourself: show the user what is in it.
 
 ## Report Format
 

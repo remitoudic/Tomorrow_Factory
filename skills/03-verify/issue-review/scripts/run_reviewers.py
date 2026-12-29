@@ -25,6 +25,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -34,7 +35,8 @@ AUTO_COUNT = 2
 KNOWN = {
     "claude": ("claude", 'claude -p --model "$REVIEW_MODEL" --tools Read,Grep,Glob --permission-mode dontAsk'
                " --safe-mode --strict-mcp-config --no-session-persistence", "sonnet"),
-    "grok": ("grok", 'grok --prompt-file prompt.md -m "$REVIEW_MODEL" --tools read_file,grep,list_dir'
+    "grok": ("grok", '{ cat prompt.md; echo; echo "You can only read files. You cannot run anything, so do not try."; }'
+             ' > prompt-grok.md; grok --prompt-file prompt-grok.md -m "$REVIEW_MODEL" --tools read_file,grep,list_dir'
              " --disable-web-search --no-subagents --no-memory --permission-mode dontAsk", "grok-4.7"),
     "antigravity": ("agy", 'agy --mode plan --sandbox --model "$REVIEW_MODEL" -p "$(cat prompt.md)"', "gemini-4-neon-high"),
     "cursor": ("cursor-agent", "cursor-agent -p --mode ask --trust"
@@ -47,9 +49,10 @@ COMPANIES = (
     ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek"), ("mistral", r"mistral|codestral|devstral"),
     ("meta", r"llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
 )
-# Words in a model name that do not make it a different model.
-PLAIN_WORDS = {"anthropic", "claude", "xai", "google", "openai", "low", "medium", "high", "xhigh", "max", "none", "fast",
-               "thinking", "latest", "preview", "default", "effort", "x", "ai"}
+# Only these words separate the models of one company. Names from different tools have many other
+# words, such as a provider or the context size, and a wrong "same model" is the safe mistake.
+LINES = {"opus", "sonnet", "haiku", "fable", "neon", "carbon", "hydrogen", "helium", "pro", "flash", "ultra", "gemma",
+         "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -85,7 +88,7 @@ def chosen():
 
 def company(model):
     """The company of a model, or its first word when the company is not in the list."""
-    name = model.lower()
+    name = model.lower().rsplit("/", 1)[-1]
     for key, pattern in COMPANIES:
         if re.search(pattern, name):
             return key
@@ -94,8 +97,8 @@ def company(model):
 
 def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses."""
-    a, b = ({company(m)} | set(re.findall(r"[a-z]+", m.lower())) - PLAIN_WORDS for m in (one, other))
-    return a <= b or b <= a
+    a, b = (LINES & set(re.findall(r"[a-z]+", m.lower())) for m in (one, other))
+    return company(one) == company(other) and (a <= b or b <= a)
 
 
 def authors():
@@ -128,6 +131,24 @@ def time_limit():
     return int(value)
 
 
+ACTIVE, LOCK = set(), threading.Lock()
+
+
+def stop_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)  # The reviewer and the programs it started.
+    except (ProcessLookupError, PermissionError):  # It ended just now.
+        pass
+
+
+def stop(*_):
+    """review.sh was stopped: end all reviewers, so that they cannot disturb the next round."""
+    LOCK.acquire()  # Never released: no further reviewer can start.
+    for process in ACTIVE:
+        stop_group(process)
+    os._exit(1)
+
+
 def review(name, bundle, reviews, limit):
     """Run one reviewer and return its result."""
     found = command(name)
@@ -139,17 +160,18 @@ def review(name, bundle, reviews, limit):
     env["REVIEW_MODEL"] = found[1]
     out, err = reviews / f"{name}.md", reviews / f"{name}.err"
     with open(bundle / "prompt.md") as stdin, open(out, "wb") as stdout, open(err, "wb") as stderr:
-        process = subprocess.Popen(["bash", "-c", found[0]], cwd=bundle, env=env, stdin=stdin, stdout=stdout,
-                                   stderr=stderr, start_new_session=True)
+        with LOCK:
+            process = subprocess.Popen(["bash", "-c", found[0]], cwd=bundle, env=env, stdin=stdin, stdout=stdout,
+                                       stderr=stderr, start_new_session=True)
+            ACTIVE.add(process)
         try:
             code = process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
             code = None
-            try:
-                os.killpg(process.pid, signal.SIGKILL)  # The reviewer and the programs it started.
-            except (ProcessLookupError, PermissionError):  # It ended just now.
-                pass
+            stop_group(process)
             process.wait()
+        with LOCK:
+            ACTIVE.discard(process)
     result = verdict(out.read_text(errors="replace"))
     if code is None:
         result = f"failed: no answer within {limit} seconds"
@@ -183,7 +205,10 @@ def run(bundle, reviews):
         distance = {n: independence(command(n)[1]) for n in KNOWN if command(n)}
         names, auto = [n for wanted in ("company", "model") for n in distance if distance[n] == wanted], True
     results = {}
+    signal.signal(signal.SIGTERM, stop)
     while names:
+        if os.getppid() != parent:
+            sys.exit("ERROR: review.sh was stopped, so this round does not count")
         missing = AUTO_COUNT - sum(not r.startswith("failed") for r in results.values()) if auto else len(names)
         if missing <= 0:
             break

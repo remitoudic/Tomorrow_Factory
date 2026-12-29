@@ -76,32 +76,34 @@ REF="refs/heads/$BR"
 git rev-parse -q --verify "$REF" >/dev/null || REF="refs/remotes/origin/$BR"
 HEAD_SHA="$(git rev-parse "$REF^{commit}")"
 WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}')"
-if [ -n "$WT" ] && [ -n "$(git -C "$WT" status --porcelain -- . ":(exclude)docs/testing/issue_${ID}_manual_checks")" ]; then
+if [ "$REJECT" = 0 ] && [ -n "$WT" ] && [ -n "$(git -C "$WT" status --porcelain -- . ":(exclude)docs/testing/issue_${ID}_manual_checks")" ]; then
   die "uncommitted or untracked files in $WT; commit them first, because reviewers only see commits"
 fi
 RD="$(state_dir "$ID")/review"
 BUNDLE="$RD/bundle"
 REVIEWS="$RD/reviews"
 
-# Two rounds at once would mix their results.
+# Two rounds at once would mix their results. The lock is a link that names its process, so
+# that it is created in one step. A withdrawal needs no lock.
+RUNNER=""
+cleanup() {
+  if [ -n "$RUNNER" ] && kill "$RUNNER" 2>/dev/null; then wait "$RUNNER" || true; fi
+  rm -f "$RD/lock"
+}
 mkdir -p "$RD"
-if ! mkdir "$RD/lock" 2>/dev/null; then
-  owner="$(cat "$RD/lock/pid" 2>/dev/null || true)"
-  if [ -z "$owner" ] || kill -0 "$owner" 2>/dev/null; then
-    die "another review of issue $ID is running (process ${owner:-unknown}); wait for it. If none is running, delete $RD/lock"
+if [ "$REJECT" = 0 ]; then
+  owner="$(readlink "$RD/lock" || true)"
+  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && mkdir "$RD/lock.old" 2>/dev/null; then
+    # Only one process at a time gets here, and it checks again.
+    [ "$(readlink "$RD/lock" || true)" != "$owner" ] || rm -f "$RD/lock"
+    rmdir "$RD/lock.old"
   fi
-  warn "removing the lock of a review that was stopped"
-  # Rename first: another process can have replaced the lock since we read it.
-  mv "$RD/lock" "$RD/lock.$$" 2>/dev/null || die "another review of issue $ID just started"
-  if [ "$(cat "$RD/lock.$$/pid" 2>/dev/null || true)" != "$owner" ]; then
-    mv "$RD/lock.$$" "$RD/lock"
-    die "another review of issue $ID just started"
-  fi
-  rm -rf "$RD/lock.$$"
-  mkdir "$RD/lock" 2>/dev/null || die "another review of issue $ID just started"
+  ln -s "$$" "$RD/lock" 2>/dev/null \
+    || die "another review of issue $ID is running (process $(readlink "$RD/lock" || true)); wait for it. If none is running, delete $RD/lock and $RD/lock.old"
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
 fi
-trap 'rm -rf "$RD/lock"' EXIT
-echo $$ > "$RD/lock/pid"
 
 # The reviews in $REVIEWS are for the commit in $RD/commit.
 require_current() {
@@ -153,7 +155,12 @@ case "$ACTION" in
   run)
     prepare_bundle
     say "Reviewing $BR @ $(printf '%.8s' "$HEAD_SHA") in $BUNDLE"
-    python3 "$REVIEW_DIR/run_reviewers.py" run "$BUNDLE" "$REVIEWS"
+    # In the background, so that this script can stop it at any time.
+    python3 "$REVIEW_DIR/run_reviewers.py" run "$BUNDLE" "$REVIEWS" &
+    RUNNER=$!
+    rc=0; wait "$RUNNER" || rc=$?
+    RUNNER=""
+    [ "$rc" = 0 ] || exit 1
     rc=0; summary || rc=$?
     if [ "$rc" = 3 ]; then
       say "Let a fresh agent with another model and without your history follow $BUNDLE/prompt.md in that folder, save its answer to a file, and run:"
@@ -179,7 +186,10 @@ case "$ACTION" in
     esac
     PR="$(gh pr list --head "$BR" --state open --json number -q '.[0].number')" || die "gh pr list failed"
     [ -n "$PR" ] || die "no open PR for $BR"
-    [ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
+    PR_SHA="$(gh pr view "$PR" --json headRefOid -q .headRefOid)" || die "could not read PR #$PR"
+    # Local work, such as a fix that is not finished, must not stop a withdrawal.
+    [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
+    [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
     {
       printf '<!-- factory-review commit=%s result=%s -->\n## Independent Review\n\n' "$HEAD_SHA" "$RESULT"
       [ "$RESULT" = rejected ] || python3 "$REVIEW_DIR/run_reviewers.py" headline "$REVIEWS"

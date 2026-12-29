@@ -46,7 +46,9 @@ echo sum > "$TMP/s"; review --post "$TMP/s"; has "model not known: not posted" "
 FACTORY_REVIEWERS=y FACTORY_REVIEWER_Y_CMD='echo "VERDICT: changes needed"' review; review --post "$TMP/s" --accept x; has "model not known: not posted with a reason" "$out" "no independent review finished"
 (cd "$ROOT/skills/03-verify/issue-review/scripts" && python3 -B - <<'PY'
 from run_reviewers import company, same_model
-for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Opus 5.6"), ("Claude", "opus"), ("xai/grok-4.7", "Grok"), ("google/gemini-4-neon", "Gemini Neon (High)"), ("gpt-6-codex", "gpt-6")]:
+for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Opus 5.6"), ("Claude", "opus"), ("xai/grok-4.7", "Grok"), ("google/gemini-4-neon", "Gemini Neon (High)"), ("gpt-6-codex", "gpt-6"),
+             ("claude-opus-5-6[1m]", "openrouter/anthropic/claude-opus-5.6"), ("Claude Opus 5.6 (1M context)", "us.anthropic.claude-opus-5-6-v1:0"),
+             ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta")]:
     assert same_model(a, b) and same_model(b, a), (a, b)
 for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3")]:
     assert not same_model(a, b) and not same_model(b, a), (a, b)
@@ -100,8 +102,17 @@ FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "
 for _ in $(seq 1 50); do [ -f "$RD/bundle/started" ] && break; sleep 0.1; done
 review; eq "second round at once: refused" "$rc" 1; has "  and says why" "$out" "another review of issue 9 is running"
 review --post "$TMP/sum.md" --accept x; eq "post during a round: refused" "$rc" 1
-wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -e "$RD/lock"
-mkdir "$RD/lock"; echo 99999999 > "$RD/lock/pid"; review --add extra gpt-6 "$TMP/r1"; eq "lock of a stopped review: ignored" "$rc" 2
+wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -L "$RD/lock"
+ln -s 99999999 "$RD/lock"; review --add extra gpt-6 "$TMP/r1"; eq "lock of a stopped review: ignored" "$rc" 2
+
+# A round that is stopped ends its reviewers and removes the lock.
+rm -f "$RD/bundle/started"
+FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='echo $$ > pid; sleep 60 & echo $! > child; touch started; wait' PATH="$NOTOOLS" "$REVIEW" 9 --author human --repo "$APP" >/dev/null 2>&1 & first=$!
+for _ in $(seq 1 100); do [ -f "$RD/bundle/started" ] && break; sleep 0.1; done
+pids="$(cat "$RD/bundle/pid" "$RD/bundle/child")"; kill "$first"; wait "$first"; eq "stopped round: exit 143" "$?" 143
+sleep 0.3; for p in $pids; do ok "stopped round: reviewer ended" bash -c "! kill -0 $p 2>/dev/null"; done; ok "stopped round: no lock" test ! -L "$RD/lock"
+review --post "$TMP/sum.md" --accept x; eq "stopped round: nothing to post" "$rc" 1
+FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD="$BAD" review; eq "round after a stopped one: works" "$rc" 2
 
 # A later round sees the earlier findings. An old approval does not cover new code.
 export FACTORY_REVIEWERS="claude"; echo TWELVE >> "$WT/list.txt"
@@ -116,7 +127,10 @@ review; ok "round without a code change: keeps the reviews before" test -s "$RD/
 has "later round: prompt" "$(cat "$RD/bundle/prompt.md")" "This is a later round"
 review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( printf '{"headRefOid":"abc"}' > "$TMP/gh/pr-view.json"; review --post "$TMP/sum.md"; echo "$out")" "push first"
 eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
-pr; review --post "$TMP/sum.md" --reject; eq "withdraw after an approval: exit 0" "$rc" 0; has "withdraw after an approval: marker" "$(cat "$RD/comment.md")" "result=rejected -->"
+pr; review --post "$TMP/sum.md" --reject; has "withdraw after an approval: posted" "$out" "REVIEW POSTED"
+echo unfinished >> "$WT/list.txt"; commit "$WT" unpushed; echo dirty >> "$WT/list.txt"; pushed="$(git -C "$WT" rev-parse HEAD~1)"; printf '{"headRefOid":"%s"}' "$pushed" > "$TMP/gh/pr-view.json"
+review --post "$TMP/sum.md" --reject; has "withdraw during unfinished work: for the PR's commit" "$rc $(cat "$RD/comment.md")" "0 <!-- factory-review commit=$pushed result=rejected"
+git -C "$WT" reset -q --hard "$pushed"; eq "withdraw after an approval: exit 0" "$rc" 0; has "withdraw after an approval: marker" "$(cat "$RD/comment.md")" "result=rejected -->"
 
 # Which commits a review covers.
 covered9() { ( . "$SK/wt_lib.sh"; wt_init "$APP"; review_covers "$APP" "$1" "${2:-feat/9-demo}" 9 ); }

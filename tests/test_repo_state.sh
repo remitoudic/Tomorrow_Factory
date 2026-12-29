@@ -26,5 +26,18 @@ ok "apply: B's state stays" test -f "$SB/12/env" -a -f "$SB/60/env"
 ok "apply: the old layout stays" test -f "$OLD/env"
 "$SK/wt_down.sh" 12 --purge --repo "$A" >/dev/null
 ok "wt_down --purge in A: B's state stays" test ! -e "$SA/12" -a -f "$SB/12/env"
+
+# State from before this layout, for a worktree that still exists in B.
+ports="$(cat "$SB/12/ports")"; rm -r "$OLD"; mv "$SB/12" "$OLD"
+sed "s#^export WT_LOG_DIR=.*#export WT_LOG_DIR=\"$OLD\"#" "$OLD/env" > "$OLD/env.x"; mv "$OLD/env.x" "$OLD/env"
+"$SK/wt_env.sh" 12 --repo "$A" >/dev/null 2>&1; ok "old state of B: A does not take it" test -f "$OLD/env" -a ! -e "$SA/12"
+out="$(FACTORY_STACK_DOWN_CMD='echo "stop with port $APP_PORT"' "$SK/wt_down.sh" 12 --repo "$B")"
+has "old state of B: wt_down knows the ports" "$out" "stop with port $(printf '%s\n' "$ports" | sed -n 's/^APP_PORT=//p')"
+eq "old state of B: moved with the same ports" "$(cat "$SB/12/ports")" "$ports"
+ok "old state of B: old folder is gone" test ! -e "$OLD"
+eq "old state of B: log folder updated" "$(. "$SB/12/env"; echo "$WT_LOG_DIR")" "$SB/12"
+"$SK/wt_up.sh" 12 --worktree-only --repo "$B" >/dev/null; eq "old state of B: wt_up keeps the ports" "$(cat "$SB/12/ports")" "$ports"
+mkdir -p "$XDG_CACHE_HOME/code-factory-wt/70"; echo "export WT_DIR=\"$TMP/b/wt-70\"" > "$XDG_CACHE_HOME/code-factory-wt/70/env"
+"$SK/wt_env.sh" 70 --repo "$B" >/dev/null 2>&1; ok "old state without a worktree: stays" test -f "$XDG_CACHE_HOME/code-factory-wt/70/env"
 hasnt "no skill uses the old path" "$(grep -r 'code-factory-wt}*/<id>' "$ROOT/skills")" "code-factory-wt"
 finish

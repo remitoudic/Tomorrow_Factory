@@ -34,7 +34,7 @@ A custom `FACTORY_WT_DOWN_SCRIPT` is called with the ID only, not with `--purge`
 
 Files that `.gitignore` excludes, such as `.env.local`, are deleted with a merged worktree without a warning. Copy the ones you want to keep first.
 
-Only the state of the current repository is cleaned, in `${FACTORY_STATE_ROOT}/<repository name>-<checksum>/<id>`. Folders of the old layout, `${FACTORY_STATE_ROOT}/<id>`, are never deleted. Remove them by hand when no worktree uses them any more.
+Only the state of the current repository is cleaned, in `${FACTORY_STATE_ROOT}/<repository name>-<checksum>/<id>`. Folders of the old layout, `${FACTORY_STATE_ROOT}/<id>`, are moved there when a script first uses an existing worktree, and are never deleted. Remove the others by hand.
 
 ## Usage
 

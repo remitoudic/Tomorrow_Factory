@@ -84,8 +84,25 @@ issue_num() {
   printf '%s' "${num:-0}"
 }
 
+# state_dir <id>: the state folder of a worktree. Moves it from the old layout, where all
+# repositories shared one folder, when its env file names a worktree of this repository.
 state_dir() {
+  local old="$FACTORY_STATE_ROOT/$1" wt
+  if [ ! -e "$STATE_ROOT/$1" ] && [ -f "$old/env" ]; then
+    wt="$(sed -n 's/^export WT_DIR="\(.*\)"$/\1/p' "$old/env")"
+    if [ -d "$wt" ] && [ "$(git_data_dir "$wt")" = "$(git_data_dir "$MAIN")" ]; then
+      mkdir -p "$STATE_ROOT"
+      mv "$old" "$STATE_ROOT/$1"
+      { grep -v '^export WT_LOG_DIR=' "$STATE_ROOT/$1/env"; printf 'export WT_LOG_DIR="%s"\n' "$STATE_ROOT/$1"; } > "$STATE_ROOT/$1/env.new"
+      mv "$STATE_ROOT/$1/env.new" "$STATE_ROOT/$1/env"
+    fi
+  fi
   printf '%s/%s' "$STATE_ROOT" "$1"
+}
+
+# git_data_dir <dir>: the git folder that a checkout shares with its worktrees.
+git_data_dir() {
+  (cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P) 2>/dev/null
 }
 
 # wt_dir <id>: the folder of a worktree. An existing one can be elsewhere, for example

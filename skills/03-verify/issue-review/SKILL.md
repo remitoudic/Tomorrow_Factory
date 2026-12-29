@@ -60,7 +60,7 @@ factory review <id> --post <summary-file>
 
 If a reviewer still asks for changes because of findings that you proved wrong or that are minor, add `--accept "<reason>"`. The reason is shown on the pull request. **Ask the user before you accept a finding with severity high, or a criterion that is not met.**
 
-`ship_pr.sh` merges only when the posted result covers the current code. After a code change, review again. A rebase without conflicts or a new test report needs no new review.
+`ship_pr.sh` merges only when the posted result covers the current code. After a code change, review again. A new test report needs no new review, and neither does a rebase, unless lines close to your change are different.
 
 ## No Tool Available
 

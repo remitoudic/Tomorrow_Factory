@@ -211,19 +211,29 @@ review_base() {
   fi
 }
 
-# review_change <repo> <commit> <id>: a checksum of the change that a review covers. Line
-# numbers, commit IDs, and the test report do not count, so a review stays valid after a
-# rebase without conflicts. The options make it independent of the git settings of a machine.
+# review_diff <repo> <commit> <id> [git diff options]: the change that a review covers, which
+# is everything except the files of the issue's own test report. The options make the result
+# independent of the git settings of a machine.
+review_diff() {
+  local repo="$1" commit="$2" base dir
+  base="$(git -C "$repo" merge-base "$(review_base "$repo")" "$commit" 2>/dev/null)" || return 1
+  dir=":(exclude,glob)docs/testing/issue_$3_manual_checks"
+  shift 3
+  git -C "$repo" -c core.quotePath=true diff --no-ext-diff --no-textconv --no-color --no-renames \
+    -U3 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --submodule=short --ignore-submodules=none \
+    --src-prefix=a/ --dst-prefix=b/ -O/dev/null "$@" "$base" "$commit" -- . \
+    "$dir/report.md" "$dir/bericht.md" "$dir/*.pdf" "$dir/*.png"
+}
+
+# review_change <repo> <commit> <id>: a checksum of review_diff without line numbers and
+# commit IDs, like git patch-id, so a review stays valid after a rebase without conflicts.
+# More context than usual makes sure that a change cannot move to a similar place unnoticed.
 review_change() {
-  local base text
-  base="$(git -C "$1" merge-base "$(review_base "$1")" "$2" 2>/dev/null)" || return 1
-  text="$(set -o pipefail
-    git -C "$1" -c core.quotePath=true diff --no-ext-diff --no-textconv --no-color --no-renames --binary --full-index \
-      -U3 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --submodule=short --ignore-submodules=none \
-      --src-prefix=a/ --dst-prefix=b/ -O/dev/null "$base" "$2" -- . \
-      ":(exclude)docs/testing/issue_${3}_manual_checks" ":(exclude)docs/testing/issue_$(issue_num "$3")_manual_checks" \
+  local sum
+  sum="$(set -o pipefail
+    review_diff "$1" "$2" "$3" --binary --full-index -U10 \
       | LC_ALL=C sed -e '/^index /d' -e 's/^@@ .*/@@/' | git hash-object --stdin)" || return 1
-  printf '%s' "$text"
+  printf '%s' "$sum"
 }
 
 # review_status <pr> <change>: approved or accepted (with open remarks) for this change,

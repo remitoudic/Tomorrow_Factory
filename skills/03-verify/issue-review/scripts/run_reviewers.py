@@ -38,7 +38,7 @@ KNOWN = {
                ' ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
     "opencode": ("opencode", 'opencode run --agent plan ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
 }
-VERDICT_RE = re.compile(r"^\W*VERDICT\W+(approved?|changes needed)\W*$", re.IGNORECASE | re.MULTILINE)
+VERDICT_RE = re.compile(r"\W*VERDICT\W+(approved?|changes needed)\W*", re.IGNORECASE)
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -73,10 +73,12 @@ def chosen():
 
 
 def verdict(text):
-    found = {v.lower() for v in VERDICT_RE.findall(text)}
-    if "changes needed" in found:
-        return "changes needed"
-    return "approve" if found else ""
+    """Only the last line with words counts: a review can quote the verdict lines of the prompt."""
+    lines = [line for line in text.splitlines() if re.search(r"\w", line)]
+    match = VERDICT_RE.fullmatch(lines[-1]) if lines else None
+    if not match:
+        return ""
+    return "changes needed" if match.group(1).lower() == "changes needed" else "approve"
 
 
 def time_limit():
@@ -101,7 +103,10 @@ def review(name, bundle, reviews, limit):
             code = process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
             code = None
-            os.killpg(process.pid, signal.SIGKILL)  # The reviewer and the programs it started.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)  # The reviewer and the programs it started.
+            except (ProcessLookupError, PermissionError):  # It ended just now.
+                pass
             process.wait()
     result = verdict(out.read_text(errors="replace"))
     if code is None:
@@ -151,9 +156,12 @@ def add(reviews, name, file):
     text = Path(file).read_text(errors="replace")
     result = verdict(text)
     if not result:
-        sys.exit('ERROR: the review needs a line "VERDICT: approve" or "VERDICT: changes needed"')
+        sys.exit('ERROR: the last line of the review must be "VERDICT: approve" or "VERDICT: changes needed"')
+    results = load(reviews)
+    if not results.get(name, "failed").startswith("failed"):
+        sys.exit(f"ERROR: {name} already has a result in this round; use another name")
     (Path(reviews) / f"{name}.md").write_text(text)
-    save(reviews, {**load(reviews), name: result})
+    save(reviews, {**results, name: result})
 
 
 def counts(results):

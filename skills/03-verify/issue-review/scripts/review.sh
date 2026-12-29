@@ -85,19 +85,21 @@ summary() {
 }
 
 prepare_bundle() {
-  local spec base
-  base="$(git merge-base "$(review_base "$MAIN")" "$HEAD_SHA")"
-  [ -n "$(git diff --name-only "$base" "$HEAD_SHA")" ] || die "$BR has no changes to review"
+  local spec
   mkdir -p "$RD"
   # Reviewers of a later round check the findings of the earlier one.
-  if [ -f "$RD/change" ] && [ "$(cat "$RD/change")" != "$CHANGE" ] && ls "$REVIEWS"/*.md >/dev/null 2>&1; then
+  if ls "$REVIEWS"/*.md >/dev/null 2>&1; then
     cat "$REVIEWS"/*.md > "$RD/previous.md"
   fi
   rm -rf "$BUNDLE" "$REVIEWS"
   mkdir -p "$BUNDLE/repo" "$REVIEWS"
-  git archive "$HEAD_SHA" | tar -x -C "$BUNDLE/repo"
-  git diff --no-ext-diff --no-color "$base" "$HEAD_SHA" -- . ":(exclude)docs/testing" > "$BUNDLE/change.diff"
-  spec="$(git ls-tree -r --name-only "$HEAD_SHA" -- "$FACTORY_SPEC_DIR" | grep -E "^${FACTORY_SPEC_DIR}/${ID}-[^/]+\.md$" | head -n 1 || true)"
+  # Not git archive: it leaves out files that .gitattributes marks as export-ignore.
+  GIT_INDEX_FILE="$RD/index" git read-tree "$HEAD_SHA"
+  GIT_INDEX_FILE="$RD/index" git checkout-index -a -f --prefix="$BUNDLE/repo/"
+  rm -f "$RD/index"
+  review_diff "$MAIN" "$HEAD_SHA" "$ID" > "$BUNDLE/change.diff"
+  [ -s "$BUNDLE/change.diff" ] || die "$BR has no changes to review"
+  spec="$(git ls-tree -r --name-only "$HEAD_SHA" -- "$FACTORY_SPEC_DIR" | grep -E "^${FACTORY_SPEC_DIR}/(${ID}|$(issue_num "$ID"))-[^/]+\.md$" | head -n 1 || true)"
   if [ -n "$spec" ]; then
     git show "$HEAD_SHA:$spec" > "$BUNDLE/issue.md"
   elif ! gh issue view "$(issue_num "$ID")" --json title,body -q '"# " + .title + "\n\n" + .body' > "$BUNDLE/issue.md" 2>/dev/null; then
@@ -107,7 +109,7 @@ prepare_bundle() {
   [ ! -f "$RD/previous.md" ] || cp "$RD/previous.md" "$BUNDLE/previous.md"
   {
     cat "$REVIEW_DIR/../references/reviewer_prompt.md"
-    [ ! -f "$BUNDLE/previous.md" ] || printf '\nThis is a later round. previous.md has the earlier reviews of an older version. First check whether each of their findings is fixed, then look for new defects that the fixes cause.\n'
+    [ ! -f "$BUNDLE/previous.md" ] || printf '\nThis is a later round. previous.md has the reviews of the round before. First check whether each of their findings is fixed, then look for new defects that the fixes cause.\n'
     [ -z "$FOCUS" ] || printf '\nFirst priority of this review: %s\n' "$FOCUS"
   } > "$BUNDLE/prompt.md"
   printf '%s\n' "$CHANGE" > "$RD/change"

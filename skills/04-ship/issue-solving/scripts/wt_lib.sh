@@ -211,39 +211,45 @@ review_base() {
   fi
 }
 
-# review_diff <repo> <commit> <id> [git diff options]: the change that a review covers, which
-# is everything except the files of the issue's own test report. The options make the result
-# independent of the git settings of a machine.
+# review_diff <repo> <from> <to> <id> [git diff options]: the differences that a review covers,
+# which are all except the files of the issue's own test report.
 review_diff() {
-  local repo="$1" commit="$2" base dir
-  base="$(git -C "$repo" merge-base "$(review_base "$repo")" "$commit" 2>/dev/null)" || return 1
-  dir=":(exclude,glob)docs/testing/issue_$3_manual_checks"
-  shift 3
-  git -C "$repo" -c core.quotePath=true diff --no-ext-diff --no-textconv --no-color --no-renames \
-    -U3 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --submodule=short --ignore-submodules=none \
-    --src-prefix=a/ --dst-prefix=b/ -O/dev/null "$@" "$base" "$commit" -- . \
+  local repo="$1" from="$2" to="$3" dir=":(exclude,glob)docs/testing/issue_$4_manual_checks"
+  shift 4
+  git -C "$repo" diff --no-ext-diff --no-textconv --no-color --ignore-submodules=none "$@" "$from" "$to" -- . \
     "$dir/report.md" "$dir/bericht.md" "$dir/*.pdf" "$dir/*.png"
 }
 
-# review_change <repo> <commit> <id>: a checksum of review_diff without line numbers and
-# commit IDs, like git patch-id, so a review stays valid after a rebase without conflicts.
-# More context than usual makes sure that a change cannot move to a similar place unnoticed.
-review_change() {
-  local sum
-  sum="$(set -o pipefail
-    review_diff "$1" "$2" "$3" --binary --full-index -U10 \
-      | LC_ALL=C sed -e '/^index /d' -e 's/^@@ .*/@@/' | git hash-object --stdin)" || return 1
-  printf '%s' "$sum"
+# review_covers <repo> <reviewed commit> <commit> <id>: true when the commit has the code that
+# was reviewed. After a rebase, the reviewed change is replayed on the new base, and the result
+# must be the same. That needs git 2.40; with an older git, a rebase needs a new review.
+review_covers() {
+  local base old_base new_base tree
+  git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$1" fetch -q origin "$2" 2>/dev/null || return 1
+  base="$(review_base "$1")"
+  old_base="$(git -C "$1" merge-base "$base" "$2" 2>/dev/null)" || return 1
+  new_base="$(git -C "$1" merge-base "$base" "$3" 2>/dev/null)" || return 1
+  tree="$2"
+  if [ "$old_base" != "$new_base" ]; then
+    tree="$(git -C "$1" merge-tree --write-tree --merge-base="$old_base" "$new_base" "$2" 2>/dev/null)" || return 1
+  fi
+  review_diff "$1" "$tree" "$3" "$4" --quiet 2>/dev/null
 }
 
-# review_status <pr> <change>: approved or accepted (with open remarks) for this change,
-# outdated, missing, or unknown. Anyone can comment on a public pull request, so only
-# comments of people with access to the repository count. Run it inside the repository.
+# review_status <repo> <pr> <commit> <id>: the newest posted review of this code: approved,
+# accepted (with open remarks), or rejected. Otherwise outdated, missing, or unknown. Anyone can
+# comment on a public pull request, so only people with access to the repository count.
 review_status() {
-  local status
-  status="$(gh pr view "$1" --json comments -q '[.comments[]? | select(.viewerDidAuthor or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body | capture("^<!-- factory-review change=(?<c>[0-9a-f]+) result=(?<r>approved|accepted) -->")] | if length == 0 then "missing" else ([.[] | select(.c == "'"$2"'")] | last | .r) // "outdated" end' 2>/dev/null)" || status=""
-  case "$status" in approved|accepted|outdated|missing) ;; *) status=unknown ;; esac
-  [ -n "$2" ] || status=unknown
+  local list reviewed result status=missing
+  list="$(cd "$1" && gh pr view "$2" --json comments -q '[.comments[]? | select(.viewerDidAuthor or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body | capture("^<!-- factory-review commit=(?<c>[0-9a-f]{40,64}) result=(?<r>approved|accepted|rejected) -->")] | reverse | .[] | .c + " " + .r' 2>/dev/null)" \
+    || { printf unknown; return 0; }
+  while read -r reviewed result; do
+    [ -n "$reviewed" ] || continue
+    if review_covers "$1" "$reviewed" "$3" "$4"; then status="$result"; break; fi
+    status=outdated
+  done <<EOF
+$list
+EOF
   printf '%s' "$status"
 }
 

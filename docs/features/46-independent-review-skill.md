@@ -47,12 +47,13 @@ flowchart LR
 - [ ] `--post` refuses when no reviewer finished, when a reviewer asks for changes and no reason is given, and when the code changed after the review.
 - [ ] `ship_pr.sh` blocks a pull request without a review, with an outdated review, and with a review comment of a person without access to the repository.
 - [ ] After a rebase without conflicts, and after a commit that only adds the test report, the review still counts.
+- [ ] Two rounds of the same issue cannot run at once, and a posted approval can be withdrawn.
 - [ ] `/issue-solving` and `/issue-shipping` contain the review step.
 
 ## 3. Implementation plan
 
 1. Add `skills/03-verify/issue-review/` with `SKILL.md`, `scripts/review.sh`, and `scripts/run_reviewers.py`. Register the skill in the manifest and `factory review` in the CLI.
-2. Add `review_change` and `review_status` to `wt_lib.sh`. `review_change` is a checksum of the change without line numbers, commit IDs, and the test report.
+2. Add `review_covers` and `review_status` to `wt_lib.sh`. `review_covers` compares the reviewed commit with the current one, without the test report. After a rebase, it replays the reviewed change on the new base and expects the same result.
 3. Use them in `ship_pr.sh` for the `REVIEW` gate and in `wt_state.sh` for the new step `phase2-review`.
 4. Add the step to `/issue-solving` and `/issue-shipping`, and describe the settings in `factory.config.example.env`.
 5. Update the README, the architecture page, and the roadmap. The check for weakened tests in `TODO/02` stays open.
@@ -75,7 +76,7 @@ Run these in a disposable test repository, never in production.
 
 #### Unit tests
 
-- `tests/test_issue_review.sh`: choice of reviewers, next tool after a failure, time limit, missing verdict, custom tool, and the checksum after a rebase, a report commit, and a code change.
+- `tests/test_issue_review.sh`: choice of reviewers, next tool after a failure, time limit, missing verdict, custom tool, and the coverage after a rebase, a report commit, and a code change.
 
 #### Integration tests
 

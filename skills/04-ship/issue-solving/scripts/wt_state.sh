@@ -109,7 +109,7 @@ EOF
     if [ "${PRSTATE:-}" = "OPEN" ] && [ -n "$ACTIVE_PR" ]; then
       MERGEABLE="$(gh pr view "$ACTIVE_PR" --json mergeable -q .mergeable 2>/dev/null || true)"
       [ -n "$MERGEABLE" ] && PRDISPLAY="$PRDISPLAY [$MERGEABLE]"
-      REVIEW="$(review_status "$ACTIVE_PR" "$(review_change "$MAIN" "$REF" "$ID")")"
+      REVIEW="$(review_status "$MAIN" "$ACTIVE_PR" "$REF" "$ID")"
     fi
   fi
 fi

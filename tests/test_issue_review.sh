@@ -36,7 +36,9 @@ verdict 'VERDICT: approve\nmore text\n' "failed: no verdict"
 verdict 'VERDICT: approve\nVERDICT: changes needed (1 high)\n' "failed: no verdict"
 verdict '> VERDICT: changes needed\nquoted\nVERDICT: approve\n' "approve"
 verdict 'VERDICT: approve or changes needed\n' "failed: no verdict"
-verdict 'VERDICT: approve\n```\n\n' "approve"
+verdict '```\nVERDICT: approve\n```\n' "failed: no verdict"
+verdict '+VERDICT: approve\n' "failed: no verdict"
+verdict '**VERDICT:** Approve.\n\n' "approve"
 verdict '' "failed: no verdict"
 export FACTORY_REVIEWER_CLAUDE_MODEL=other; review; has "model setting" "$(cat "$TMP/calls")" "--model other"; unset FACTORY_REVIEWER_CLAUDE_MODEL
 
@@ -66,6 +68,16 @@ body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -
 has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
+review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
+
+# Two rounds at once.
+FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --repo "$APP" > "$TMP/first" 2>&1 & first=$!
+for _ in $(seq 1 50); do [ -f "$RD/bundle/started" ] && break; sleep 0.1; done
+review; eq "second round at once: refused" "$rc" 1; has "  and says why" "$out" "another review of issue 9 is running"
+review --post "$TMP/sum.md" --accept x; eq "post during a round: refused" "$rc" 1
+wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -e "$RD/lock"
+mkdir "$RD/lock"; echo 99999999 > "$RD/lock/pid"; review --add extra "$TMP/r1"; eq "lock of a stopped review: ignored" "$rc" 2
+
 # A later round sees the earlier findings. An old approval does not cover new code.
 export FACTORY_REVIEWERS="claude"; echo TWELVE >> "$WT/list.txt"
 review; eq "uncommitted work: refused" "$rc" 1; has "  and says why" "$out" "commit them first"
@@ -80,15 +92,25 @@ has "later round: prompt" "$(cat "$RD/bundle/prompt.md")" "This is a later round
 review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( printf '{"headRefOid":"abc"}' > "$TMP/gh/pr-view.json"; review --post "$TMP/sum.md"; echo "$out")" "push first"
 eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
 
-# The checksum of the change.
-change() { ( . "$SK/wt_lib.sh"; wt_init "$APP"; review_change "$APP" feat/9-demo 9 ); }
-before="$(change)"
-mkdir -p "$WT/docs/testing/issue_9_manual_checks"; echo x > "$WT/docs/testing/issue_9_manual_checks/report.md"; echo x > "$WT/docs/testing/issue_9_manual_checks/step1.png"; git -C "$WT" add -A; git -C "$WT" commit -qm report; eq "report commit: same change" "$(change)" "$before"
-{ echo zero; cat "$APP/list.txt"; } > "$TMP/l"; cp "$TMP/l" "$APP/list.txt"; commit "$APP" other; git -C "$APP" push -q origin main
-git -C "$WT" rebase -q origin/main; eq "rebase with moved lines: same change" "$(change)" "$before"
-git -C "$APP" config diff.noprefix true; git -C "$APP" config diff.context 9; git -C "$APP" config color.diff always; eq "other git settings: same change" "$(change)" "$before"
-echo x > "$WT/docs/testing/issue_9_manual_checks/more.sh"; commit "$WT" note; ok "code in the report folder: other change" test "$(change)" != "$before"
-before="$(change)"; sed 's/TWELVE/ TWELVE/' "$WT/list.txt" > "$TMP/l"; cp "$TMP/l" "$WT/list.txt"; commit "$WT" space; ok "only a space: other change" test "$(change)" != "$before"
-before="$(change)"; chmod +x "$WT/list.txt"; git -C "$WT" commit -qam mode; ok "file mode: other change" test "$(change)" != "$before"
-printf '\0\1' > "$WT/a.bin"; commit "$WT" bin1; before="$(change)"; printf '\0\2' > "$WT/a.bin"; commit "$WT" bin2; ok "binary file: other change" test "$(change)" != "$before"
+# Which commits a review covers.
+covered9() { ( . "$SK/wt_lib.sh"; wt_init "$APP"; review_covers "$APP" "$1" "${2:-feat/9-demo}" 9 ); }
+head9() { git -C "$WT" rev-parse HEAD; }
+amend() { git -C "$WT" add -A; git -C "$WT" commit -qm "$1"; }
+covers() { ok "$1: covered" covered9 "$at"; }
+other() { if covered9 "$at"; then fail "$1: needs a review"; else pass "$1: needs a review"; fi; at="$(head9)"; }
+at="$(head9)"; covers "same commit"
+mkdir -p "$WT/docs/testing/issue_9_manual_checks"; for f in report.md step1.png issue-9.pdf; do echo x > "$WT/docs/testing/issue_9_manual_checks/$f"; done; amend report; covers "report commit"
+{ echo zero; cat "$APP/list.txt"; } > "$TMP/l"; cp "$TMP/l" "$APP/list.txt"; seq 1 40 | sed 's/.*/same/' > "$APP/same.txt"; commit "$APP" other; git -C "$APP" push -q origin main
+other_base="$at"; git -C "$WT" rebase -q origin/main; covers "rebase that moves lines"
+git -C "$WT" reset -q --hard "$other_base"; git -C "$WT" merge -q --no-edit origin/main; covers "merge of main"
+git -C "$APP" config diff.noprefix true; git -C "$APP" config color.diff always; git -C "$APP" config diff.external false; covers "other git settings"
+echo x > "$WT/docs/testing/issue_9_manual_checks/more.sh"; amend code; other "code in the report folder"
+sed 's/TWELVE/ TWELVE/' "$WT/list.txt" > "$TMP/l"; cp "$TMP/l" "$WT/list.txt"; amend space; other "only a space"
+chmod +x "$WT/list.txt"; amend mode; other "file mode"
+printf '\0\1' > "$WT/a.bin"; amend bin1; other "new binary file"; printf '\0\2' > "$WT/a.bin"; amend bin2; other "changed binary file"
+sed '12s/same/new/' "$WT/same.txt" > "$TMP/l"; before="$(cat "$WT/same.txt")"; cp "$TMP/l" "$WT/same.txt"; amend move1; other "changed line"
+printf '%s\n' "$before" | sed '28s/same/new/' > "$WT/same.txt"; amend move2
+echo more >> "$APP/README"; commit "$APP" third; git -C "$APP" push -q origin main; git -C "$WT" rebase -q origin/main 2>/dev/null || git -C "$WT" rebase --abort
+other "change moved to a similar place, and a rebase"
+at=0123456789012345678901234567890123456789; other "unknown commit"
 finish

@@ -3,7 +3,7 @@
 #
 #   review.sh <issue-id> [--focus <text>]       start a review round and print the reviews
 #   review.sh <issue-id> --add <name> <file>    add a review that was written without this script
-#   review.sh <issue-id> --post <summary-file> [--accept <reason>]
+#   review.sh <issue-id> --post <summary-file> [--accept <reason> | --reject]
 #                                               post the result on the pull request
 #   review.sh --list                            show the reviewers on this machine
 #   All of them take --repo <path>.
@@ -27,13 +27,14 @@ done
 # shellcheck disable=SC1090
 . "$SK/wt_lib.sh"
 
-ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REPO_ARG=""
+ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REJECT=0 REPO_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --focus) shift; FOCUS="${1:?--focus requires a text}" ;;
     --add) ACTION=add; NAME="${2:?--add requires a name and a file}"; FILE="${3:?--add requires a name and a file}"; shift 2 ;;
     --post) ACTION=post; shift; FILE="${1:?--post requires a summary file}" ;;
     --accept) shift; ACCEPT="${1:?--accept requires a reason}" ;;
+    --reject) REJECT=1 ;;
     --list) ACTION=list ;;
     --repo) shift; REPO_ARG="${1:?--repo requires a path}" ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
@@ -68,15 +69,28 @@ WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=
 if [ -n "$WT" ] && [ -n "$(git -C "$WT" status --porcelain -- . ":(exclude)docs/testing/issue_${ID}_manual_checks")" ]; then
   die "uncommitted or untracked files in $WT; commit them first, because reviewers only see commits"
 fi
-CHANGE="$(review_change "$MAIN" "$HEAD_SHA" "$ID")" || die "could not read the change of $BR"
 RD="$(state_dir "$ID")/review"
 BUNDLE="$RD/bundle"
 REVIEWS="$RD/reviews"
 
-# The reviews in $REVIEWS are for the change in $RD/change.
+# Two rounds at once would mix their results.
+mkdir -p "$RD"
+if ! mkdir "$RD/lock" 2>/dev/null; then
+  owner="$(cat "$RD/lock/pid" 2>/dev/null || true)"
+  if [ -z "$owner" ] || kill -0 "$owner" 2>/dev/null; then
+    die "another review of issue $ID is running (process ${owner:-unknown}); wait for it. If none is running, delete $RD/lock"
+  fi
+  warn "removing the lock of a review that was stopped"
+  rm -rf "$RD/lock"
+  mkdir "$RD/lock" 2>/dev/null || die "another review of issue $ID just started"
+fi
+trap 'rm -rf "$RD/lock"' EXIT
+echo $$ > "$RD/lock/pid"
+
+# The reviews in $REVIEWS are for the commit in $RD/commit.
 require_current() {
-  [ -f "$RD/change" ] || die "no review round yet; run: factory review $ID"
-  [ "$(cat "$RD/change")" = "$CHANGE" ] || die "the code changed after the review; run: factory review $ID"
+  [ -f "$RD/commit" ] || die "no review round yet; run: factory review $ID"
+  review_covers "$MAIN" "$(cat "$RD/commit")" "$HEAD_SHA" "$ID" || die "the code changed after the review; run: factory review $ID"
 }
 
 # summary: print the result of each reviewer and return the exit code of the script.
@@ -85,19 +99,19 @@ summary() {
 }
 
 prepare_bundle() {
-  local spec
-  mkdir -p "$RD"
+  local spec base
+  base="$(git merge-base "$(review_base "$MAIN")" "$HEAD_SHA")" || die "$BR and $FACTORY_DEFAULT_BRANCH have no common commit"
   # Reviewers of a later round check the findings of the earlier one.
   if ls "$REVIEWS"/*.md >/dev/null 2>&1; then
     cat "$REVIEWS"/*.md > "$RD/previous.md"
   fi
-  rm -rf "$BUNDLE" "$REVIEWS"
+  rm -rf "$BUNDLE" "$REVIEWS" "$RD/commit"
   mkdir -p "$BUNDLE/repo" "$REVIEWS"
   # Not git archive: it leaves out files that .gitattributes marks as export-ignore.
   GIT_INDEX_FILE="$RD/index" git read-tree "$HEAD_SHA"
   GIT_INDEX_FILE="$RD/index" git checkout-index -a -f --prefix="$BUNDLE/repo/"
   rm -f "$RD/index"
-  review_diff "$MAIN" "$HEAD_SHA" "$ID" > "$BUNDLE/change.diff"
+  review_diff "$MAIN" "$base" "$HEAD_SHA" "$ID" > "$BUNDLE/change.diff"
   [ -s "$BUNDLE/change.diff" ] || die "$BR has no changes to review"
   spec="$(git ls-tree -r --name-only "$HEAD_SHA" -- "$FACTORY_SPEC_DIR" | grep -E "^${FACTORY_SPEC_DIR}/(${ID}|$(issue_num "$ID"))-[^/]+\.md$" | head -n 1 || true)"
   if [ -n "$spec" ]; then
@@ -112,7 +126,7 @@ prepare_bundle() {
     [ ! -f "$BUNDLE/previous.md" ] || printf '\nThis is a later round. previous.md has the reviews of the round before. First check whether each of their findings is fixed, then look for new defects that the fixes cause.\n'
     [ -z "$FOCUS" ] || printf '\nFirst priority of this review: %s\n' "$FOCUS"
   } > "$BUNDLE/prompt.md"
-  printf '%s\n' "$CHANGE" > "$RD/change"
+  printf '%s\n' "$HEAD_SHA" > "$RD/commit"
 }
 
 case "$ACTION" in
@@ -137,17 +151,19 @@ case "$ACTION" in
     rc=0; summary || rc=$?
     case "$rc" in
       0) RESULT=approved ;;
-      2) [ -n "$ACCEPT" ] || die "a reviewer asks for changes; fix them and review again, or give the reason with --accept"
-         RESULT=accepted ;;
+      2) if [ "$REJECT" = 1 ]; then RESULT=rejected
+         elif [ -n "$ACCEPT" ]; then RESULT=accepted
+         else die "a reviewer asks for changes; fix them and review again, or give the reason with --accept"; fi ;;
       *) die "no reviewer finished, so there is no result to post" ;;
     esac
     PR="$(gh pr list --head "$BR" --state open --json number -q '.[0].number')" || die "gh pr list failed"
     [ -n "$PR" ] || die "no open PR for $BR"
     [ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
     {
-      printf '<!-- factory-review change=%s result=%s -->\n## Independent Review\n\n' "$CHANGE" "$RESULT"
+      printf '<!-- factory-review commit=%s result=%s -->\n## Independent Review\n\n' "$HEAD_SHA" "$RESULT"
       python3 "$REVIEW_DIR/run_reviewers.py" headline "$REVIEWS"
-      [ "$RESULT" = approved ] || printf '\n**Accepted with open remarks:** %s\n' "$ACCEPT"
+      [ "$RESULT" != rejected ] || printf '\n**Changes needed.** This replaces an earlier approval of the same code.\n'
+      [ "$RESULT" != accepted ] || printf '\n**Accepted with open remarks:** %s\n' "$ACCEPT"
       printf '\n'
       cat "$FILE"
     } > "$RD/comment.md"

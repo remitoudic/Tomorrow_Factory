@@ -38,7 +38,7 @@ KNOWN = {
                ' ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
     "opencode": ("opencode", 'opencode run --agent plan ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
 }
-VERDICT_RE = re.compile(r"\W*VERDICT\W+(approved?|changes needed)\W*", re.IGNORECASE)
+VERDICT_RE = re.compile(r"[*_`\s]*VERDICT:[*_`\s]*(approved?|changes needed)[*_`.\s]*", re.IGNORECASE)
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -73,8 +73,8 @@ def chosen():
 
 
 def verdict(text):
-    """Only the last line with words counts: a review can quote the verdict lines of the prompt."""
-    lines = [line for line in text.splitlines() if re.search(r"\w", line)]
+    """Only the last line counts: a review can quote the verdict lines of the prompt."""
+    lines = text.strip().splitlines()
     match = VERDICT_RE.fullmatch(lines[-1]) if lines else None
     if not match:
         return ""
@@ -131,7 +131,7 @@ def save(reviews, results):
 
 
 def run(bundle, reviews):
-    bundle, reviews, limit = Path(bundle), Path(reviews), time_limit()
+    bundle, reviews, limit, parent = Path(bundle), Path(reviews), time_limit(), os.getppid()
     names, auto = list(dict.fromkeys(chosen())), False
     for name in names:
         if not NAME_RE.fullmatch(name):
@@ -147,6 +147,8 @@ def run(bundle, reviews):
         print(f"Waiting for {', '.join(batch)} (up to {limit} seconds) ...", flush=True)
         with ThreadPoolExecutor(len(batch)) as pool:
             results.update(zip(batch, pool.map(lambda n: review(n, bundle, reviews, limit), batch)))
+    if os.getppid() != parent:
+        sys.exit("ERROR: review.sh was stopped, so this round does not count")
     save(reviews, results)
 
 

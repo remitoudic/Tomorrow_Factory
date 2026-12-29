@@ -82,9 +82,10 @@ if [ "$NEXT" = "done" ]; then ok "spec, report, and issue comment exist"; else g
 [ "$(field baseRefName)" = "$DEF_BRANCH" ] || gate PR "base is not $DEF_BRANCH"
 if [ "$(field reviewDecision)" = CHANGES_REQUESTED ]; then gate REVIEW "changes requested"; else ok "no changes requested"; fi
 # The review must cover the code of the PR head, see review.sh of /issue-review.
-case "$(review_status "$PR" "$(review_change "$MAIN" "$HEAD_SHA" "$ID")")" in
+case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
   approved) ok "independent review approved" ;;
   accepted) ok "independent review finished, open remarks accepted on the PR" ;;
+  rejected) gate REVIEW "the independent review asks for changes" ;;
   outdated) gate REVIEW "the code changed after the independent review; run: factory review $ID" ;;
   missing) gate REVIEW "no independent review on the PR; run: factory review $ID" ;;
   *) gate REVIEW "could not read the independent review" ;;

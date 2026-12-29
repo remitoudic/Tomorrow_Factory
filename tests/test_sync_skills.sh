@@ -57,9 +57,16 @@ ln -s "$R" "$TMP/alias"; out="$("$TMP/alias/sync_skills.sh" 2>&1)"; eq "factory 
 hasnt "factory called through a symlink: changes nothing" "$out" "UPDATED"
 ln -sfn "$TMP/alias/skills/01-intake/issues" "$CL/issues"; run; eq "link written through a symlink: succeeds" "$rc" 0
 eq "link written through a symlink: rewritten" "$(readlink "$CL/issues")" "$R/skills/01-intake/issues"
-mv "$R" "$TMP/moved"; R="$TMP/moved"; run
+mkdir "$R/skills/02-build/old-skill"; echo x > "$R/skills/02-build/old-skill/SKILL.md"; run
+mv "$R" "$TMP/moved"; R="$TMP/moved"; rm -r "$R/skills/02-build/old-skill"
+run --dry-run; has "moved factory, --dry-run: announced" "$out" "WOULD UPDATE (claude): $CL/issues"
+run
 eq "moved factory: succeeds" "$rc" 0; hasnt "moved factory: no conflicts" "$out" "CONFLICT"
 eq "moved factory: links repaired" "$(readlink "$CL/issues") $(readlink "$HOME/.local/bin/factory")" "$R/skills/01-intake/issues $R/scripts/factory"
+ok "moved factory: link of a deleted skill removed" test ! -L "$CL/old-skill"
+rm "$CL/issues"; ln -s "$TMP/unplugged/skills/01-mine/issues" "$CL/issues"; run
+has "missing target with a similar path: reported" "$out" "CONFLICT (claude): kept your link $CL/issues"
+rm "$CL/issues"; run
 eq "moved factory: foreign link kept" "$(readlink "$CL/unplugged")" "$TMP/unplugged/skill"
 
 # A skill that is ignored later.

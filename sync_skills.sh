@@ -12,6 +12,9 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd -P)"
 SKILLS_ROOT="$REPO_ROOT/skills"
 
+# The folders this factory was synced from, so that its links are known after a move.
+ROOTS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/tomorrow-factory/roots"
+
 CHECK_ONLY=0
 DRY_RUN=0
 REPLACE_LINKS=0
@@ -181,9 +184,10 @@ UPDATED_COUNT=0
 REMOVED_COUNT=0
 ISSUES=0
 
-# is_factory_link <link>: true when it really points into skills/, however the path is written.
+# is_factory_link <link>: true when it really points into skills/, however the path is
+# written, or when its target is missing and was in a former folder of this factory.
 is_factory_link() {
-  local target parent
+  local target parent root
   target="$(readlink "$1")"
   case "$(basename "$target")" in .|..) return 1 ;; esac
   if parent="$(cd "$(dirname "$1")" && cd "$(dirname "$target")" 2>/dev/null && pwd -P)"; then
@@ -191,14 +195,13 @@ is_factory_link() {
   else
     case "/$target/" in */../*) return 1 ;; esac
   fi
-  case "$target" in "$SKILLS_ROOT"/*|"$REPO_ROOT/scripts/factory") return 0 ;; *) return 1 ;; esac
-}
-
-# is_moved_factory_link <link>: true when the target is missing and has the path of a factory
-# file, because the factory folder was moved or renamed. Only used to repair links, not to delete.
-is_moved_factory_link() {
-  [ ! -e "$1" ] || return 1
-  case "$(readlink "$1")" in */skills/[0-9][0-9]-*/*|*/scripts/factory) return 0 ;; *) return 1 ;; esac
+  case "$target" in "$SKILLS_ROOT"/*|"$REPO_ROOT/scripts/factory") return 0 ;; esac
+  [ ! -e "$1" ] && [ -f "$ROOTS_FILE" ] || return 1
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    case "$target" in "$root"/skills/*|"$root/scripts/factory") return 0 ;; esac
+  done < "$ROOTS_FILE"
+  return 1
 }
 
 ensure_link() {
@@ -208,7 +211,7 @@ ensure_link() {
     cur="$(readlink "$dest")"
     if [ "$cur" = "$desired" ]; then
       OK_COUNT=$((OK_COUNT + 1))
-    elif [ "$REPLACE_LINKS" = 0 ] && ! is_factory_link "$dest" && ! is_moved_factory_link "$dest"; then
+    elif [ "$REPLACE_LINKS" = 0 ] && ! is_factory_link "$dest"; then
       printf 'CONFLICT (%s): kept your link %s -> %s (use --replace-links to switch it to the factory)\n' "$tag" "$dest" "$cur" >&2
       ISSUES=$((ISSUES + 1))
     elif [ "$CHECK_ONLY" = 1 ]; then
@@ -276,6 +279,10 @@ cleanup_stale_links() {
 discover_skills
 load_ignores
 load_aliases
+if [ "$CHECK_ONLY" = 0 ] && [ "$DRY_RUN" = 0 ] && ! grep -qxF "$REPO_ROOT" "$ROOTS_FILE" 2>/dev/null; then
+  mkdir -p "$(dirname "$ROOTS_FILE")"
+  printf '%s\n' "$REPO_ROOT" >> "$ROOTS_FILE"
+fi
 
 while IFS= read -r entry; do
   [ -n "$entry" ] || continue

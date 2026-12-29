@@ -6,7 +6,7 @@
 #                  [--max-desktop-width 420] [--max-mobile-width 390]
 #
 # Checks before posting: report exists, is committed and pushed, does not link
-# the default branch, has no failed verdict, and every image exists.
+# the default branch, every result is Passed, and every image exists.
 set -euo pipefail
 # An exported CDPATH would send cd to another folder.
 unset CDPATH
@@ -51,10 +51,12 @@ B="$OUT/report.md"
 [ -f "$B" ] || { [ -f "$OUT/bericht.md" ] && B="$OUT/bericht.md"; }
 [ -f "$B" ] || { echo "missing $OUT/report.md" >&2; exit 1; }
 
-if grep -Eqi '(^[[:space:]]*-[[:space:]]*\*\*Result:?\*\*:?|^[[:space:]]*Result:|\|)[^|]*failed|not all steps passed' "$B"; then
-  echo "report has a failed step: do not post (Phase 3 failure path)" >&2
-  exit 1
-fi
+case "$(/usr/bin/python3 -I "$LIB" verdict "$B")" in
+  passed) ;;
+  failed) echo "report has a failed step: do not post (Phase 3 failure path)" >&2; exit 1 ;;
+  unclear) echo "report has a result that starts with neither Passed nor Failed: do not post" >&2; exit 1 ;;
+  *) echo "report has no result: do not post" >&2; exit 1 ;;
+esac
 if grep -Eq "github\.com/[^ )]*/(blob|raw)/${DEF_BRANCH}/" "$B"; then
   echo "report links ${DEF_BRANCH}: use the feature branch" >&2
   exit 1

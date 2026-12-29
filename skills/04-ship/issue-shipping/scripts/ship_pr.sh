@@ -102,12 +102,14 @@ for k in "$ID" "$NUM"; do
 done
 if [ -z "$REP" ]; then
   gate REPORT "verification report is not in the PR"
-elif printf '%s\n' "$REP" | grep -qiE '(Result|Ergebnis):(\*\*)? *(Failed|nicht bestanden)'; then
-  gate REPORT "a manual check failed"
-elif ! printf '%s\n' "$REP" | grep -qiE '(Result|Ergebnis):(\*\*)? *(Passed|Bestanden)'; then
-  gate REPORT "no passed check found"
 else
-  ok "manual checks passed"
+  # The same check as post_report.sh.
+  case "$(printf '%s\n' "$REP" | /usr/bin/python3 -I "$SK/post_report_lib.py" verdict -)" in
+    passed) ok "manual checks passed" ;;
+    failed) gate REPORT "a manual check failed" ;;
+    unclear) gate REPORT "a result starts with neither Passed nor Failed" ;;
+    *) gate REPORT "no passed check found" ;;
+  esac
 fi
 
 # 5. Preflight

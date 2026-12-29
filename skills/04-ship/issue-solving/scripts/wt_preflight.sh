@@ -232,58 +232,20 @@ done
 
 # 7. Commit hygiene
 if git -C "$WT" rev-parse -q --verify "$BASE_REF" >/dev/null 2>&1; then
-  commits="$(git -C "$WT" rev-list "${BASE_REF}..HEAD" 2>/dev/null || true)"
-  if [ -n "$commits" ]; then
-    if ! /usr/bin/python3 - "$WT" "$commits" <<'PY'
-import re, subprocess, sys
-wt = sys.argv[1]
-commits = [c for c in sys.argv[2].splitlines() if c.strip()]
-ai_re = re.compile(r"(?im)(?:^\s*(?:Co-authored-by|Signed-off-by)\s*:.*\b(?:Cursor|cursoragent|Claude|Gemini|Antigravity|Copilot|Anthropic|OpenAI)\b|\b(?:Generated\s+(?:by|with)\s+(?:Cursor|Claude|Gemini|AI)|Made\s+with\s+Cursor)\b)")
-close_re = re.compile(r"(?i)\b(?:Closes?|Closed|Fix(?:es|ed)?|Resolves?|Resolved)\s+#[0-9]+")
-bad = False
-for sha in commits:
-    msg = subprocess.check_output(["git", "-C", wt, "log", "-1", "--format=%B", sha], text=True)
-    m1 = ai_re.search(msg)
-    if m1:
-        print(f"FAIL: commit {sha[:8]} contains AI attribution: {m1.group(0).strip()}", file=sys.stderr)
-        bad = True
-    m2 = close_re.search(msg)
-    if m2:
-        print(f"FAIL: commit {sha[:8]} contains auto-closing keyword: {m2.group(0).strip()}", file=sys.stderr)
-        bad = True
-sys.exit(1 if bad else 0)
-PY
-    then
-      FAIL=1
-    fi
-  fi
+  while IFS= read -r sha; do
+    [ -n "$sha" ] || continue
+    git -C "$WT" log -1 --format=%B "$sha" | /usr/bin/python3 -I "$WT_SCRIPTS_DIR/text_hygiene.py" "commit ${sha:0:8}" || FAIL=1
+  done <<EOF
+$(git -C "$WT" rev-list "${BASE_REF}..HEAD" 2>/dev/null || true)
+EOF
 fi
 
 # 8. PR title/body hygiene
 if [ -n "$PR_NUM" ]; then
-  pr_json="$(cd "$WT" && gh pr view "$PR_NUM" --json title,body 2>/dev/null || true)"
-  if [ -z "$pr_json" ]; then
-    fail_msg "could not read PR #$PR_NUM via gh pr view"
+  if pr_text="$(cd "$WT" && gh pr view "$PR_NUM" --json title,body -q '.title + "\n" + .body' 2>/dev/null)" && [ -n "$pr_text" ]; then
+    printf '%s\n' "$pr_text" | /usr/bin/python3 -I "$WT_SCRIPTS_DIR/text_hygiene.py" "PR #$PR_NUM" || FAIL=1
   else
-    if ! /usr/bin/python3 - "$PR_NUM" "$pr_json" <<'PY'
-import json, re, sys
-pr_num = sys.argv[1]
-data = json.loads(sys.argv[2])
-text = (data.get("title") or "") + "\n" + (data.get("body") or "")
-ai_re = re.compile(r"(?im)(?:^\s*(?:Co-authored-by|Signed-off-by)\s*:.*\b(?:Cursor|cursoragent|Claude|Gemini|Antigravity|Copilot|Anthropic|OpenAI)\b|\b(?:Generated\s+(?:by|with)\s+(?:Cursor|Claude|Gemini|AI)|Made\s+with\s+Cursor)\b)")
-close_re = re.compile(r"(?i)\b(?:Closes?|Closed|Fix(?:es|ed)?|Resolves?|Resolved)\s+#[0-9]+")
-bad = False
-for m in ai_re.finditer(text):
-    print(f"FAIL: PR #{pr_num} contains AI attribution: {m.group(0).strip()}", file=sys.stderr)
-    bad = True
-for m in close_re.finditer(text):
-    print(f"FAIL: PR #{pr_num} contains auto-closing keyword: {m.group(0).strip()}", file=sys.stderr)
-    bad = True
-sys.exit(1 if bad else 0)
-PY
-    then
-      FAIL=1
-    fi
+    fail_msg "could not read PR #$PR_NUM via gh pr view"
   fi
 fi
 

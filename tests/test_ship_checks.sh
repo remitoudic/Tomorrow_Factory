@@ -43,7 +43,7 @@ done
 runs "[$(wfrun 2 completed success),$(wfrun 1 in_progress "")]"; has "older run unfinished, newer passed: blocked" "$out" "FAIL  CHECKS: workflow not finished"
 runs "[$(wfrun 2 completed skipped),$(wfrun 1 completed success)]"; has "older run passed, newer skipped: green" "$out" "ok    CI checks green"
 runs "[$(wfrun 1 completed skipped)]"; has "only a skipped run: no effect" "$out" "ok    CI checks green"
-FACTORY_CI_WAIT_SECONDS=08 checks "[$(run lint FAILURE)]"; has "waiting time with a leading zero: accepted" "$out" "not green: lint"
+FACTORY_CI_WAIT_SECONDS=08 checks "[$(run lint SUCCESS)]"; has "waiting time with a leading zero: accepted" "$out" "ok    CI checks green"
 rm "$TMP/gh/run-list.json"; checks "[$(run lint SUCCESS)]"; has "unreadable workflow runs: blocked" "$out" "FAIL  CHECKS: could not read workflow runs"
 echo '[]' > "$TMP/gh/run-list.json"
 

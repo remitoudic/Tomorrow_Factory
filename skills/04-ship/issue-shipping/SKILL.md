@@ -21,7 +21,7 @@ Settings (`FACTORY_DEFAULT_BRANCH`, `FACTORY_DEPLOY_WORKFLOW`, `FACTORY_PROD_HEA
 Follow `issue-solving` (`SKILL.md`) completely across Phases 1–3 with these additions:
 - **Explicit scope:** invoking `/issue-shipping` for an issue authorizes gated merge of **that issue's PR only** through `ship_pr.sh` — never direct pushes to `${FACTORY_DEFAULT_BRANCH:-main}`.
 - **Roadmap:** append `- [ ] **Phase 4: Merge & Deployment**` to the launch roadmap.
-- **Full-suite E2E gate:** the last full E2E run must report `NEW: 0`.
+- **Full-suite E2E gate:** the last full E2E run must report `NEW: 0` and `not run: 0`.
 - **Resuming:** if `wt_state.sh` prints `NEXT=done` with an open PR, start Phase 4 directly.
 
 Stop before Phase 4 and leave the PR open if:

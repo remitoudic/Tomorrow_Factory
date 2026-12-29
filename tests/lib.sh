@@ -38,3 +38,16 @@ new_repo() {
   git -C "$1/app" push -q origin main
 }
 commit() { echo "$2" >> "$1/$2.txt"; git -C "$1" add -A; git -C "$1" commit -qm "$2"; }
+
+# fake_gh_json: make `gh` answer from $TMP/gh/<command>-<subcommand>.json (for
+# example pr-view.json) and apply -q/--jq filters with jq, like the real gh.
+fake_gh_json() {
+  mkdir -p "$TMP/gh"
+  cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+f="$TMP/gh/\$1-\$2.json"; q=.
+while [ \$# -gt 0 ]; do case "\$1" in -q|--jq) q="\$2"; shift ;; esac; shift; done
+[ -f "\$f" ] || exit 1
+jq -r "\$q" "\$f"
+GH
+}

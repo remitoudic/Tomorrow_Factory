@@ -37,7 +37,9 @@ Stop before Phase 4 and leave the PR open if:
    ```
 2. **Resolve any failing gate** (never bypass with manual `gh pr merge` or `--admin`):
    - `BEHIND`: rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, restart worktree stack, re-run tests & E2E, push with `--force-with-lease`, and stop stack.
-   - `CHECKS` or `DEPLOY_RUNNING`: wait for completion and re-run `--dry-run`.
+   - `CHECKS` with `no CI checks ran`: the project has no CI for pull requests. Create a workflow first (for example `.github/workflows/ci.yml`) that runs the configured lint and test commands on `pull_request`, push it to the PR branch, and let it pass. There is no setting to skip this gate.
+   - Other `CHECKS` failures: fix failed checks, and wait for running ones.
+   - `DEPLOY_RUNNING`: wait for completion and re-run `--dry-run`.
    - `REVIEW`: address requested changes via the follow-up round in `/issue-solving`.
 3. **Execute gated squash-merge & watch deployment:**
    ```bash

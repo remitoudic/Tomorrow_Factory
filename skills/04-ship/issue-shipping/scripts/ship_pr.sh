@@ -117,9 +117,24 @@ else
 fi
 
 # 6. CI checks & mergeability
-BAD="$(gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | (.conclusion // "") as $c | (.state // "") as $s | select((($c|IN("SUCCESS","NEUTRAL","SKIPPED")) or $s=="SUCCESS")|not) | (.name // .context)] | join(", ")' 2>/dev/null)" \
-  || BAD="could not read checks"
-if [ -z "$BAD" ]; then ok "CI checks green"; else gate CHECKS "not green: $BAD"; fi
+# Prints "<number of checks> <number of successful checks> <names of checks that are not green>".
+read_checks() {
+  gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | {n: (.name // .context), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | "\(length) \([.[] | select(.r == "SUCCESS")] | length) \([.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not) | .n] | join(", "))"' 2>/dev/null
+}
+# GitHub needs a moment to register checks after a push.
+CI_WAIT="${FACTORY_CI_WAIT_SECONDS:-30}"
+while :; do
+  read -r TOTAL PASSED BAD <<EOF
+$(read_checks)
+EOF
+  [ "${TOTAL:-}" = 0 ] && [ "$CI_WAIT" -gt 0 ] || break
+  sleep 3; CI_WAIT=$((CI_WAIT - 3))
+done
+if [ -z "${TOTAL:-}" ]; then gate CHECKS "could not read checks"
+elif [ "$TOTAL" = 0 ]; then gate CHECKS "no CI checks ran on this PR; create a CI workflow for pull requests first, then let it pass"
+elif [ -n "$BAD" ]; then gate CHECKS "not green: $BAD"
+elif [ "$PASSED" = 0 ]; then gate CHECKS "all $TOTAL CI check(s) were skipped"
+else ok "CI checks green ($PASSED passed)"; fi
 
 M="UNKNOWN"
 for _ in 1 2 3 4 5 6; do

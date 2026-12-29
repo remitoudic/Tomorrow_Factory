@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
 # Synchronize stage-grouped skills from skills/<stage>/<skill-name>/ into
 # local coding-agent skill directories, and generate OpenCode slash commands.
-# Preserves agent-managed internals (synced/, .trash/, .antigravity-install-manifest.json).
+# Changes only links into skills/ and commands that it generated; reports conflicts.
 # Compatible with macOS bash 3.2.
 #
 # Usage:
-#   sync_skills.sh [--check] [--dry-run] [--stage <stage-name>]
+#   sync_skills.sh [--check] [--dry-run] [--stage <stage-name>] [--replace-links]
+#   --replace-links  switch your own links with the name of a factory skill to the factory
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 SKILLS_ROOT="$REPO_ROOT/skills"
-OLD_GEMINI_CFG="$HOME/.gemini/config/skills"
 
 CHECK_ONLY=0
 DRY_RUN=0
+REPLACE_LINKS=0
 STAGE_FILTER=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK_ONLY=1 ;;
     --dry-run) DRY_RUN=1 ;;
+    --replace-links) REPLACE_LINKS=1 ;;
     --stage)
       shift
       if [ $# -eq 0 ] || [ -z "$1" ]; then
@@ -29,7 +31,7 @@ while [ $# -gt 0 ]; do
       STAGE_FILTER="${STAGE_FILTER}${STAGE_FILTER:+$'\n'}${1}"
       ;;
     -h|--help)
-      sed -n '2,8p' "$0"
+      sed -n '2,9p' "$0"
       exit 0
       ;;
     *)
@@ -179,6 +181,11 @@ UPDATED_COUNT=0
 REMOVED_COUNT=0
 ISSUES=0
 
+# Only links into skills/ belong to the factory.
+is_factory_link() {
+  case "$1" in "$SKILLS_ROOT"/*) return 0 ;; *) return 1 ;; esac
+}
+
 ensure_link() {
   local tag="$1" dir="$2" link_name="$3" desired="$4"
   local dest="$dir/$link_name" cur=""
@@ -186,6 +193,9 @@ ensure_link() {
     cur="$(readlink "$dest")"
     if [ "$cur" = "$desired" ]; then
       OK_COUNT=$((OK_COUNT + 1))
+    elif [ "$REPLACE_LINKS" = 0 ] && ! is_factory_link "$cur"; then
+      printf 'CONFLICT (%s): kept your link %s -> %s (use --replace-links to switch it to the factory)\n' "$tag" "$dest" "$cur" >&2
+      ISSUES=$((ISSUES + 1))
     elif [ "$CHECK_ONLY" = 1 ]; then
       printf 'DRIFT (%s): %s -> %s (expected %s)\n' "$tag" "$dest" "$cur" "$desired" >&2
       ISSUES=$((ISSUES + 1))
@@ -232,10 +242,7 @@ cleanup_stale_links() {
     [ "$expected" = 1 ] && continue
 
     target="$(readlink "$item")"
-    case "$target" in
-      "$SKILLS_ROOT"/*|"$OLD_GEMINI_CFG"/*) ;;
-      *) [ ! -e "$item" ] || continue ;;
-    esac
+    is_factory_link "$target" || continue
 
     if [ "$CHECK_ONLY" = 1 ]; then
       printf 'STALE (%s): %s -> %s\n' "$tag" "$item" "$target" >&2
@@ -301,7 +308,13 @@ EOF
 sync_opencode_commands() {
   local cmd_dir="$HOME/.config/opencode/commands"
   local manifest="$cmd_dir/.generated-from-skills"
-  local names="" pair alias_name
+  local names="" all_aliases="" pair alias_name
+  while IFS= read -r alias_name; do
+    [ -n "$alias_name" ] || continue
+    is_ignored opencode "$alias_name" || all_aliases="${all_aliases}${all_aliases:+$'\n'}${alias_name}"
+  done <<EOF
+$ALL_ALIAS_NAMES
+EOF
   names="$SELECTED_SKILLS"
   while IFS= read -r pair; do
     [ -n "$pair" ] || continue
@@ -319,8 +332,10 @@ EOF
     ISSUES=$((ISSUES + 1))
   fi
 
+  local cmd_summary cmd_status=0
   cmd_summary="$(
   OC_CMD_NAMES="$names" \
+  OC_CMD_ALL="$ALL_SKILLS"$'\n'"$all_aliases" \
   OC_CMD_DIR="$cmd_dir" \
   OC_CMD_SKILL_MAP="$SKILL_MAP" \
   OC_CMD_ALIASES="$ALIAS_PAIRS" \
@@ -333,6 +348,8 @@ import os
 import sys
 
 names = [n for n in os.environ.get("OC_CMD_NAMES", "").splitlines() if n]
+# Commands of skills outside --stage are left as they are.
+all_names = {n for n in os.environ.get("OC_CMD_ALL", "").splitlines() if n}
 skill_map = {}
 for pair in os.environ.get("OC_CMD_SKILL_MAP", "").splitlines():
     if "=" in pair:
@@ -401,6 +418,10 @@ def shorten(text):
     return cut.rstrip() + "..."
 
 
+def is_generated(name, text):
+    return "Load the `%s` skill with the skill tool and follow it exactly.\n" % name in text
+
+
 def render(name, desc):
     return (
         "---\n"
@@ -423,6 +444,7 @@ for name in names:
     wanted[name] = render(name, description(path))
 
 issues = 0
+kept = []
 created = updated = removed = ok = 0
 previous = []
 if os.path.isfile(manifest_path):
@@ -432,9 +454,17 @@ if os.path.isfile(manifest_path):
 for name, content in sorted(wanted.items()):
     dest = os.path.join(cmd_dir, name + ".md")
     current = ""
-    if os.path.isfile(dest):
-        with open(dest, encoding="utf-8") as fh:
-            current = fh.read()
+    if os.path.lexists(dest):
+        try:
+            with open(dest, encoding="utf-8") as fh:
+                current = fh.read()
+        except (OSError, UnicodeDecodeError):
+            pass
+        if not is_generated(name, current):
+            print("CONFLICT (opencode-commands): kept your own %s" % dest, file=sys.stderr)
+            issues += 1
+            kept.append(name)
+            continue
     if current == content:
         ok += 1
         continue
@@ -458,16 +488,19 @@ for name, content in sorted(wanted.items()):
         else:
             created += 1
 
+kept_entries = []
 for name in previous:
     if name in wanted:
+        continue
+    if name in all_names and name not in reserved:
+        kept_entries.append(name)
         continue
     dest = os.path.join(cmd_dir, name + ".md")
     if not os.path.isfile(dest):
         continue
     with open(dest, encoding="utf-8") as fh:
         body = fh.read()
-    marker = "Load the `%s` skill with the skill tool and follow it exactly.\n" % name
-    if marker not in body:
+    if not is_generated(name, body):
         print("UNMANAGED (opencode-commands): %s" % dest, file=sys.stderr)
         issues += 1
         continue
@@ -485,13 +518,12 @@ for name in previous:
 if not check and not dry:
     os.makedirs(cmd_dir, exist_ok=True)
     with open(manifest_path, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(sorted(wanted)) + ("\n" if wanted else ""))
+        fh.writelines(name + "\n" for name in sorted((set(wanted) - set(kept)) | set(kept_entries)))
 
 print("COMMANDS ok=%d created=%d updated=%d removed=%d issues=%d" % (ok, created, updated, removed, issues))
 sys.exit(1 if issues else 0)
 PY
-)"
-  local cmd_status=$?
+)" || cmd_status=$?
   printf '%s\n' "$cmd_summary"
   local cmd_issues
   cmd_issues="$(printf '%s\n' "$cmd_summary" | sed -n 's/.*issues=\([0-9][0-9]*\).*/\1/p')"
@@ -528,18 +560,6 @@ sync_factory_cli() {
 
 sync_opencode_commands
 sync_factory_cli
-
-AGY_LINK="$HOME/.gemini/antigravity/skills"
-if [ -L "$AGY_LINK" ]; then
-  AGY_TARGET="$(readlink "$AGY_LINK")"
-  case "$AGY_TARGET" in
-    "$OLD_GEMINI_CFG"|"$SKILLS_ROOT") OK_COUNT=$((OK_COUNT + 1)) ;;
-    *)
-      printf 'DRIFT (antigravity): %s -> %s (expected %s or %s)\n' "$AGY_LINK" "$AGY_TARGET" "$OLD_GEMINI_CFG" "$SKILLS_ROOT" >&2
-      ISSUES=$((ISSUES + 1))
-      ;;
-  esac
-fi
 
 if [ "$CHECK_ONLY" = 1 ]; then
   if [ "$ISSUES" = 0 ]; then

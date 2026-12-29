@@ -6,7 +6,8 @@
 #
 # Defaults to --dry-run unless --apply is passed.
 # Fail-closed: never removes the main checkout, open PRs, unmerged branches,
-# or worktrees holding uncommitted product changes.
+# commits added after a merge, worktrees without commits (unless their ID is
+# passed), or worktrees holding uncommitted product changes.
 # Compatible with macOS bash 3.2.
 set -euo pipefail
 
@@ -52,7 +53,7 @@ while [ $# -gt 0 ]; do
       REPO_ARG="$1"
       ;;
     -h|--help)
-      sed -n '2,10p' "$0"
+      sed -n '2,11p' "$0"
       exit 0
       ;;
     -*) factory_die "unknown flag: $1" ;;
@@ -134,27 +135,46 @@ EOF
 pr_state_for_branch() {
   local repo_dir="$1" br="$2" json
   if ! command -v gh >/dev/null 2>&1; then
-    printf 'NONE\t\t'
+    printf 'NONE\t\t\t'
     return 0
   fi
   json="$(cd "$repo_dir" && gh pr list --head "$br" --state all --limit 20 \
-    --json number,state,url 2>/dev/null || true)"
-  [ -n "$json" ] || { printf 'NONE\t\t'; return 0; }
+    --json number,state,url,headRefOid 2>/dev/null || true)"
+  [ -n "$json" ] || { printf 'NONE\t\t\t'; return 0; }
   printf '%s' "$json" | /usr/bin/python3 -c '
 import json, sys
 try:
     rows = json.load(sys.stdin)
 except Exception:
-    print("NONE\t\t")
+    print("NONE\t\t\t")
     raise SystemExit(0)
 if not rows:
-    print("NONE\t\t")
+    print("NONE\t\t\t")
     raise SystemExit(0)
 open_rows = [r for r in rows if r.get("state") == "OPEN"]
 merged = [r for r in rows if r.get("state") == "MERGED"]
 pick = (open_rows or merged or rows)[0]
-print("%s\t%s\t%s" % (pick.get("state") or "NONE", pick.get("number") or "", pick.get("url") or ""))
+print("%s\t%s\t%s\t%s" % (pick.get("state") or "NONE", pick.get("number") or "", pick.get("url") or "", pick.get("headRefOid") or ""))
 '
+}
+
+# True when every commit of <head> is part of the merged PR or the merge target.
+merged_pr_contains() {
+  local head="$1" pr_head="$2" pr_num="$3"
+  [ -n "$head" ] || return 1
+  [ "$head" = "$pr_head" ] && return 0
+  git -C "$MAIN_DIR" merge-base --is-ancestor "$head" "$MERGE_TARGET" 2>/dev/null && return 0
+  [ -n "$pr_head" ] || return 1
+  if ! git -C "$MAIN_DIR" cat-file -e "${pr_head}^{commit}" 2>/dev/null; then
+    git -C "$MAIN_DIR" fetch -q origin "refs/pull/${pr_num}/head" 2>/dev/null || return 1
+  fi
+  git -C "$MAIN_DIR" merge-base --is-ancestor "$head" "$pr_head" 2>/dev/null
+}
+
+# True when <head> sits on the merge target's own line of history, so the branch
+# has no commits of its own. A fast-forwarded branch looks the same and is kept.
+has_no_own_commits() {
+  git -C "$MAIN_DIR" rev-list --first-parent "$MERGE_TARGET" 2>/dev/null | grep -x "$1" >/dev/null
 }
 
 compose_working_dir() {
@@ -186,28 +206,30 @@ COMPOSE_DIR="$(compose_working_dir)"
 
 classify_worktree() {
   local wt="$1" id="$2"
-  local br dirty pr_line pr_state pr_num pr_url reason
+  local br head dirty pr_line pr_state pr_num pr_url pr_head reason
   id_wanted "$id" || return 0
   [ -d "$wt" ] || return 0
 
   br="$(git -C "$wt" branch --show-current 2>/dev/null || true)"
+  head="$(git -C "$wt" rev-parse HEAD 2>/dev/null || true)"
   dirty="$(worktree_dirty_kind "$wt")"
   pr_line="$(pr_state_for_branch "$MAIN_DIR" "$br")"
   pr_state="${pr_line%%$'\t'*}"
   pr_num="$(printf '%s' "$pr_line" | awk -F'\t' '{print $2}')"
   pr_url="$(printf '%s' "$pr_line" | awk -F'\t' '{print $3}')"
+  pr_head="$(printf '%s' "$pr_line" | awk -F'\t' '{print $4}')"
 
   reason=""
   if [ -z "$br" ]; then
     reason="detached HEAD"
   elif [ "$pr_state" = "OPEN" ]; then
     reason="PR #$pr_num still open"
-  elif [ "$pr_state" != "MERGED" ]; then
-    if git -C "$MAIN_DIR" merge-base --is-ancestor "$br" "$MERGE_TARGET" 2>/dev/null; then
-      pr_state="MERGED"
-    else
-      reason="not merged into $MERGE_TARGET"
-    fi
+  elif [ "$pr_state" = "MERGED" ]; then
+    merged_pr_contains "$head" "$pr_head" "$pr_num" || reason="commits after merge of PR #$pr_num"
+  elif ! git -C "$MAIN_DIR" merge-base --is-ancestor "$head" "$MERGE_TARGET" 2>/dev/null; then
+    reason="not merged into $MERGE_TARGET"
+  elif [ -z "$ONLY_IDS" ] && has_no_own_commits "$head"; then
+    reason="no commits yet (pass its ID to remove it)"
   fi
 
   if [ -z "$reason" ] && [ "$dirty" = "dirty" ]; then

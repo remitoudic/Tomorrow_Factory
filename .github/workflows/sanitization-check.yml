@@ -33,6 +33,9 @@ jobs:
             python3 -m py_compile "$pyfile"
           done < <(find scripts skills -type f -name '*.py' | sort)
 
+      - name: Run factory script tests
+        run: ./tests/run.sh
+
       - name: Verify skill sync in isolated HOME
         run: |
           tmp_home="$(mktemp -d)"

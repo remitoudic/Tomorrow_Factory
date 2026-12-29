@@ -35,7 +35,7 @@ skills/03-verify/run-e2e-local/scripts/e2e_worktree.sh --repo /path/to/repo
 
 ## 2. Run the Full Suite
 
-From inside the E2E worktree, start the isolated test stack (using mock/sandbox external providers and an ephemeral DB copy) and execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository.
+From inside the E2E worktree, start the isolated test stack (using mock/sandbox external providers and an ephemeral DB copy) and execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository. Set `PLAYWRIGHT_JSON_OUTPUT_NAME` to a file outside the repository so the JSON reporter does not write into the log.
 
 - On macOS, wrap long full-suite runs with `caffeinate -i` so idle sleep does not stall browser workers.
 - Count each test once (`passed`, `failed`, `flaky`, `skipped`).

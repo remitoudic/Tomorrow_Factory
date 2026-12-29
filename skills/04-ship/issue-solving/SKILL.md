@@ -14,14 +14,14 @@ description: >-
 
 Take one GitHub issue from problem statement to a verified pull request with screenshot proof on the issue. Combines `/issue-description`, `/issue-implementation`, and `/issue-testing`.
 
-All project-specific paths, branches, and test commands come from `factory.config.env` (see `factory.config.example.env`). `$SK` below refers to `skills/04-ship/issue-solving`.
+All project-specific paths, branches, and test commands come from `factory.config.env` (see `factory.config.example.env`). Ensure `sync_skills.sh` has been run so `factory` is installed on `PATH` (default `~/.local/bin/factory`).
 
 ## 0. Issue Selection & Resume Detection
 
 - **If no issue number is given:** run `gh issue list --state open` and `git worktree list`, then ask in one line which issue to take (prioritizing open issues without an active worktree). Never guess an issue.
 - **Always inspect state first:**
   ```bash
-  $SK/scripts/wt_state.sh <id>
+  factory wt-state <id>
   ```
   `wt_state.sh` prints `NEXT=<phase1|phase2-implement|phase2-pr|phase3|phase3-push|phase3-post|done>` so resumed runs pick up at the first missing deliverable:
   - `phase1`: start at Phase 1.
@@ -30,7 +30,7 @@ All project-specific paths, branches, and test commands come from `factory.confi
   - `phase3-push`: report committed locally; push and run `post_report.sh`.
   - `phase3-post`: report pushed; run `post_report.sh`.
   - `done`: all deliverables exist (for review feedback on an open PR, follow **Follow-up round**).
-- Post the launch roadmap from `$SK/references/templates.md` with the detected resume state.
+- Post the launch roadmap from `$(factory path)/skills/04-ship/issue-solving/references/templates.md` with the detected resume state.
 
 ## Mandatory Deliverables
 
@@ -47,8 +47,8 @@ If any manual check fails in Phase 3, commit and push the failed report to the b
 Every task runs in `${FACTORY_WORKTREE_ROOT:-..}/${FACTORY_WORKTREE_PREFIX:-wt}-<id>`, never in the main checkout:
 
 ```bash
-$SK/scripts/wt_up.sh <id> <short-title> --worktree-only [--prefix fix]   # Phase 1
-$SK/scripts/wt_up.sh <id> [<short-title>] [--prefix fix]                # Phase 2+
+factory wt-up <id> <short-title> --worktree-only [--prefix fix]   # Phase 1
+factory wt-up <id> [<short-title>] [--prefix fix]                # Phase 2+
 source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
 ```
 
@@ -56,7 +56,7 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
 - `--restart`: restarts the worktree stack after backend/worker edits.
 - `--reset-db`: runs `FACTORY_DB_RESET_CMD`, which deletes the worktree's data, and starts the stack again.
 - Ports are reserved per worktree and kept across restarts. Always use `$BASE_URL` and `$BACKEND_URL` from the `env` file, never a fixed address.
-- `$SK/scripts/wt_down.sh <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
+- `factory wt-down <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
 
 ## Phase 1: Description (`/issue-description`)
 
@@ -66,42 +66,42 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
 
 ## Phase 2: Implementation & Pull Request (`/issue-implementation`)
 
-1. Start the isolated stack (`$SK/scripts/wt_up.sh <id>` and source its `env` file). Implement strictly what the specification defines.
+1. Start the isolated stack (`factory wt-up <id>` and source its `env` file). Implement strictly what the specification defines.
 2. Run lint and unit/integration checks:
    ```bash
-   $SK/scripts/wt_test.sh <id>
+   factory wt-test <id>
    ```
 3. Write and run the mandatory E2E spec (`tests/e2e/issue_<id>_<slug>.spec.ts`), or mark `#### End-to-end tests` as `Not applicable:` with a reason:
    ```bash
-   $SK/scripts/wt_e2e.sh <id> --spec issue_<id>_<slug>.spec.ts
+   factory wt-e2e <id> --spec issue_<id>_<slug>.spec.ts
    ```
-   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$SK/references/known_failures.txt`. It exits 0 only when this run wrote results, `NEW: 0`, and known failures explain a failed command. `$FACTORY_E2E_CMD` must enable the JSON reporter (`--reporter=line,json`).
+   `wt_e2e.sh` executes `$FACTORY_E2E_CMD` with JSON output, restores other-issue `docs/testing/` changes, and runs `check_failures.py` against `$(factory path)/skills/04-ship/issue-solving/references/known_failures.txt`. It exits 0 only when this run wrote results, `NEW: 0`, and known failures explain a failed command. `$FACTORY_E2E_CMD` must enable the JSON reporter (`--reporter=line,json`).
 4. Run preflight checks before committing and after opening the PR:
    ```bash
-   $SK/scripts/wt_preflight.sh <id> --fix
+   factory wt-preflight <id> --fix
    git push -u origin <branch>
    gh pr create --title "feat(<scope>): <summary>" --body "## Summary\n...\n\nReference: Issue #<id>"
-   $SK/scripts/wt_preflight.sh <id> --pr <pr-number>
+   factory wt-preflight <id> --pr <pr-number>
    ```
    Zero AI/agent trailers and zero auto-closing keywords (`Closes`/`Fixes`/`Resolves`).
 5. Verify `gh pr view --json mergeable`; rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, re-test, and `--force-with-lease` if behind or `CONFLICTING`. Post `Phase 2 Complete`.
 
 ## Phase 3: Visual Testing & Reporting (`/issue-testing`)
 
-1. Prepare and run `#### Manual testing` steps against `$BASE_URL` (using `skills/03-verify/issue-testing/scripts/ui_checks.template.mjs`), saving screenshots in `docs/testing/issue_<id>_manual_checks/` and `pages.json` in `$WT_LOG_DIR`.
+1. Prepare and run `#### Manual testing` steps against `$BASE_URL` (using `$(factory path)/skills/03-verify/issue-testing/scripts/ui_checks.template.mjs`), saving screenshots in `docs/testing/issue_<id>_manual_checks/` and `pages.json` in `$WT_LOG_DIR`.
 2. Judge each screenshot, fill in `Passed.` / `Failed.` notes in `$WT_LOG_DIR/pages.json`, and build the PDF + `report.md`:
    ```bash
-   python3 skills/03-verify/issue-testing/scripts/build_pdf.py \
+   factory build-pdf \
      --write-report "docs/testing/issue_<id>_manual_checks/report.md" \
      < "$WT_LOG_DIR/pages.json"
    ```
-3. Run `wt_preflight.sh <id>`, commit `docs/testing/issue_<id>_manual_checks/`, and push.
+3. Run `factory wt-preflight <id>`, commit `docs/testing/issue_<id>_manual_checks/`, and push.
 4. If all steps passed, post the issue comment via bash:
    ```bash
-   $SK/scripts/post_report.sh <id> "docs/testing/issue_<id>_manual_checks"
+   factory post-report <id> "docs/testing/issue_<id>_manual_checks"
    ```
-   If any step failed, skip `post_report.sh`, run `$SK/scripts/wt_down.sh <id>`, and post `Phase 3 Failed`.
-5. Run `$SK/scripts/wt_down.sh <id>` and post `Phase 3 Complete` plus the cleanup reminder.
+   If any step failed, skip `factory post-report`, run `factory wt-down <id>`, and post `Phase 3 Failed`.
+5. Run `factory wt-down <id>` and post `Phase 3 Complete` plus the cleanup reminder.
 
 ## Follow-Up Round (Review Feedback on an Open PR)
 
@@ -115,8 +115,8 @@ Always end with this reminder (never delete a worktree before its PR is merged):
 
 ```markdown
 > **Reminder:** after PR [#<pr-number>](<pr-url>) is merged, clean up:
-> `skills/04-ship/issue-solving/scripts/wt_down.sh <id> --purge`
+> `factory wt-down <id> --purge`
 > `git worktree remove <worktree-path>`
 > `git branch -D feat/<id>-<short-title>`
-> Or run: `skills/02-build/clean-wt/scripts/clean_wt.sh --apply` (`--dry-run` to preview)
+> Or run: `factory clean-wt --apply` (`--dry-run` to preview)
 ```

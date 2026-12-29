@@ -28,14 +28,14 @@ All stack commands and environment settings come from `factory.config.env` (`FAC
 Never run E2E auto-fix loops inside the main checkout:
 
 ```bash
-skills/03-verify/run-e2e-local/scripts/e2e_worktree.sh --repo /path/to/repo
+factory e2e-worktree --repo /path/to/repo
 ```
 
 `e2e_worktree.sh` creates or reuses `${FACTORY_WORKTREE_ROOT:-..}/${FACTORY_WORKTREE_PREFIX:-wt}-e2e` on a fresh `fix/e2e-<yyyymmdd>[-n]` branch from `origin/${FACTORY_DEFAULT_BRANCH:-main}` and stops if the worktree already holds uncommitted changes.
 
 ## 2. Run the Full Suite
 
-Start the isolated test stack with `skills/04-ship/issue-solving/scripts/wt_up.sh e2e` (using mock/sandbox external providers and an ephemeral DB copy), source the `env` file it prints, and set `FACTORY_APP_URL=$BASE_URL`. Stop the stack with `wt_down.sh e2e` when done. From inside the E2E worktree, execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository. Set `PLAYWRIGHT_JSON_OUTPUT_NAME` to a file outside the repository so the JSON reporter does not write into the log.
+Start the isolated test stack with `factory wt-up e2e` (using mock/sandbox external providers and an ephemeral DB copy), source the `env` file it prints, and set `FACTORY_APP_URL=$BASE_URL`. Stop the stack with `factory wt-down e2e` when done. From inside the E2E worktree, execute `$FACTORY_E2E_CMD`, directing full logs to `${TMPDIR:-/tmp}/e2e-run-1.log` rather than inside the repository. Set `PLAYWRIGHT_JSON_OUTPUT_NAME` to a file outside the repository so the JSON reporter does not write into the log.
 
 - On macOS, wrap long full-suite runs with `caffeinate -i` so idle sleep does not stall browser workers.
 - Count each test once (`passed`, `failed`, `flaky`, `skipped`).
@@ -55,7 +55,7 @@ For each failing or flaky test:
 
 ## 4. Commit, Push, and Open a Pull Request
 
-- **If already green on the first run:** restore the dev stack and run `skills/02-build/clean-wt/scripts/clean_wt.sh --apply e2e` to clean up the unused E2E worktree.
+- **If already green on the first run:** restore the dev stack and run `factory clean-wt --apply e2e` to clean up the unused E2E worktree.
 - **If fixes were committed:**
   1. Revert any unintended screenshot/report rewrites outside intended fixes.
   2. Verify commit messages (`git log origin/${FACTORY_DEFAULT_BRANCH:-main}..HEAD --format='%h %s%n%b'`) contain no AI trailers or auto-closing keywords.
@@ -69,4 +69,4 @@ Summarize:
 - Table of failures, causes, fixes, and commit SHAs
 - Initial vs final full-suite pass counts and remaining flakes
 - Dev stack restoration status
-- Reminder to run `skills/02-build/clean-wt/scripts/clean_wt.sh --apply e2e` after the PR is merged
+- Reminder to run `factory clean-wt --apply e2e` after the PR is merged

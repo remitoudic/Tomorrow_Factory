@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Unified CLI entrypoint for Tomorrow Factory scripts.
+# Installed into ~/.local/bin/factory (or $FACTORY_BIN_DIR/factory) by sync_skills.sh
+# so skill commands work identically from any target project directory.
+# Compatible with macOS bash 3.2.
+set -euo pipefail
+
+resolve_self() {
+  local target="$1" dir base
+  while [ -L "$target" ]; do
+    dir="$(cd -P "$(dirname "$target")" && pwd)"
+    target="$(readlink "$target")"
+    case "$target" in
+      /*) ;;
+      *) target="$dir/$target" ;;
+    esac
+  done
+  dir="$(cd -P "$(dirname "$target")" && pwd)"
+  base="$(basename "$target")"
+  printf '%s/%s\n' "$dir" "$base"
+}
+
+SELF_PATH="$(resolve_self "$0")"
+FACTORY_ROOT="$(cd -P "$(dirname "$SELF_PATH")/.." && pwd)"
+
+SUBCOMMANDS="
+build-pdf
+check-failures
+clean-wt
+e2e-worktree
+fetch-todo
+path
+post-report
+ship-pr
+sync-skills
+verify-sanitized
+wt-down
+wt-e2e
+wt-preflight
+wt-state
+wt-test
+wt-up
+"
+
+usage() {
+  cat <<'EOF'
+Usage: factory <subcommand> [args...]
+
+Subcommands:
+  wt-up            Provision or reuse an isolated issue worktree
+  wt-down          Stop an issue worktree stack
+  wt-state         Report progress for an issue
+  wt-test          Run lint/backend/frontend tests in an issue worktree
+  wt-e2e           Run E2E tests and classify failures
+  wt-preflight     Run pre-commit / pre-PR hygiene checks
+  post-report      Post manual verification report and screenshots to GitHub
+  check-failures   Split Playwright JSON results into KNOWN vs NEW
+  ship-pr          Run merge gates, squash-merge PR, and watch deployment
+  clean-wt         Remove merged worktrees and stale caches
+  build-pdf        Build manual verification PDF and report.md
+  e2e-worktree     Create or reuse a dedicated E2E worktree
+  fetch-todo       Fetch tickets from a GitHub Project v2 board
+  verify-sanitized Scan repository for secrets, PII, and local paths
+  sync-skills      Install skills and the factory CLI wrapper
+  path [rel]       Print factory root (or resolved path to a factory file)
+  --list           List available subcommands
+EOF
+}
+
+if [ $# -eq 0 ]; then
+  usage
+  exit 0
+fi
+
+cmd="$1"
+shift
+
+case "$cmd" in
+  -h|--help|help)
+    usage
+    exit 0
+    ;;
+  --list)
+    printf '%s\n' "$SUBCOMMANDS" | sed '/^$/d'
+    exit 0
+    ;;
+  path)
+    if [ $# -eq 0 ]; then
+      printf '%s\n' "$FACTORY_ROOT"
+      exit 0
+    fi
+    target="$FACTORY_ROOT/$1"
+    [ -e "$target" ] || { printf 'ERROR: factory path not found: %s\n' "$1" >&2; exit 1; }
+    printf '%s\n' "$target"
+    exit 0
+    ;;
+  wt-up)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_up.sh" "$@"
+    ;;
+  wt-down)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_down.sh" "$@"
+    ;;
+  wt-state)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_state.sh" "$@"
+    ;;
+  wt-test)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_test.sh" "$@"
+    ;;
+  wt-e2e)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_e2e.sh" "$@"
+    ;;
+  wt-preflight)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_preflight.sh" "$@"
+    ;;
+  post-report)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/post_report.sh" "$@"
+    ;;
+  check-failures)
+    exec python3 "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/check_failures.py" "$@"
+    ;;
+  ship-pr)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-shipping/scripts/ship_pr.sh" "$@"
+    ;;
+  clean-wt)
+    exec "$FACTORY_ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh" "$@"
+    ;;
+  build-pdf)
+    exec python3 "$FACTORY_ROOT/skills/03-verify/issue-testing/scripts/build_pdf.py" "$@"
+    ;;
+  e2e-worktree)
+    exec "$FACTORY_ROOT/skills/03-verify/run-e2e-local/scripts/e2e_worktree.sh" "$@"
+    ;;
+  fetch-todo)
+    exec python3 "$FACTORY_ROOT/skills/01-intake/prepare-todo/scripts/fetch_todo_items.py" "$@"
+    ;;
+  verify-sanitized)
+    exec "$FACTORY_ROOT/scripts/verify_sanitized.sh" "$@"
+    ;;
+  sync-skills)
+    exec "$FACTORY_ROOT/sync_skills.sh" "$@"
+    ;;
+  *)
+    printf 'ERROR: unknown factory subcommand: %s\n' "$cmd" >&2
+    printf "Run 'factory --help' for available subcommands.\n" >&2
+    exit 2
+    ;;
+esac

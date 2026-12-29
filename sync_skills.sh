@@ -502,7 +502,32 @@ PY
   fi
 }
 
+sync_factory_cli() {
+  local bin_dir="${FACTORY_BIN_DIR:-$HOME/.local/bin}"
+  local src="$REPO_ROOT/scripts/factory"
+  if [ ! -f "$src" ]; then
+    printf 'WARN (factory-cli): missing %s\n' "$src" >&2
+    return 0
+  fi
+  if [ ! -d "$bin_dir" ]; then
+    if [ "$CHECK_ONLY" = 1 ]; then
+      printf 'MISSING DIR (factory-cli): %s\n' "$bin_dir" >&2
+      ISSUES=$((ISSUES + 1))
+      return 0
+    elif [ "$DRY_RUN" = 1 ]; then
+      printf 'WOULD MKDIR (factory-cli): %s\n' "$bin_dir"
+      printf 'WOULD LINK (factory-cli): %s/factory -> %s\n' "$bin_dir" "$src"
+      CREATED_COUNT=$((CREATED_COUNT + 1))
+      return 0
+    else
+      mkdir -p "$bin_dir"
+    fi
+  fi
+  ensure_link "factory-cli" "$bin_dir" "factory" "$src"
+}
+
 sync_opencode_commands
+sync_factory_cli
 
 AGY_LINK="$HOME/.gemini/antigravity/skills"
 if [ -L "$AGY_LINK" ]; then

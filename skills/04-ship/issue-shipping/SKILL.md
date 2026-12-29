@@ -14,11 +14,11 @@ disable-model-invocation: true
 
 Runs `/issue-solving` through Phases 1–3, then adds **Phase 4: Merge & Deployment** using `ship_pr.sh`.
 
-Settings (`FACTORY_DEFAULT_BRANCH`, `FACTORY_DEPLOY_WORKFLOW`, `FACTORY_PROD_HEALTH_URL`) come from `factory.config.env`. `$SK` = `skills/04-ship/issue-solving`, `$SHIP` = `skills/04-ship/issue-shipping`.
+Settings (`FACTORY_DEFAULT_BRANCH`, `FACTORY_DEPLOY_WORKFLOW`, `FACTORY_PROD_HEALTH_URL`) come from `factory.config.env`. Ensure `sync_skills.sh` has been run so `factory` is on `PATH` (default `~/.local/bin/factory`).
 
 ## 1. Run `/issue-solving` First
 
-Follow `$SK/SKILL.md` completely across Phases 1–3 with these additions:
+Follow `issue-solving` (`SKILL.md`) completely across Phases 1–3 with these additions:
 - **Explicit scope:** invoking `/issue-shipping` for an issue authorizes gated merge of **that issue's PR only** through `ship_pr.sh` — never direct pushes to `${FACTORY_DEFAULT_BRANCH:-main}`.
 - **Roadmap:** append `- [ ] **Phase 4: Merge & Deployment**` to the launch roadmap.
 - **Full-suite E2E gate:** the last full E2E run must report `NEW: 0`.
@@ -33,7 +33,7 @@ Stop before Phase 4 and leave the PR open if:
 
 1. **Dry-run all gates first (no changes):**
    ```bash
-   $SHIP/scripts/ship_pr.sh <id> --dry-run
+   factory ship-pr <id> --dry-run
    ```
 2. **Resolve any failing gate** (never bypass with manual `gh pr merge` or `--admin`):
    - `BEHIND`: rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, restart worktree stack, re-run tests & E2E, push with `--force-with-lease`, and stop stack.
@@ -43,7 +43,7 @@ Stop before Phase 4 and leave the PR open if:
    - `REVIEW`: address requested changes via the follow-up round in `/issue-solving`.
 3. **Execute gated squash-merge & watch deployment:**
    ```bash
-   $SHIP/scripts/ship_pr.sh <id>
+   factory ship-pr <id>
    ```
 4. **Handle exit codes:**
 
@@ -64,7 +64,7 @@ Never change GitHub issue open/closed status or delete the worktree before confi
 - **Deployment:** [succeeded](<run-url>) (or "no deploy workflow configured")
 
 > **Reminder:** the PR is merged, clean up with:
-> `skills/02-build/clean-wt/scripts/clean_wt.sh --apply <id>`
+> `factory clean-wt --apply <id>`
 ```
 
 ```markdown

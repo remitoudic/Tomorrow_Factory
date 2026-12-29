@@ -15,3 +15,12 @@ Skills in `Remus007_Code_Factory` are grouped into four sequential pipeline stag
 2. Keep skill names globally unique across all stages.
 3. Never hardcode personal paths, client names, credentials, or production hosts — load project-specific values from `factory.config.env` (see [`../factory.config.example.env`](../factory.config.example.env)).
 4. Run `../sync_skills.sh --check` and `../scripts/verify_sanitized.sh` after adding or editing a skill.
+
+## Calling Factory Scripts From Skills
+
+Skills are executed from target project directories, not from the factory checkout. Never write bare repository-relative paths like `skills/.../scripts/foo.sh` in skill commands.
+
+- `sync_skills.sh` links [`scripts/factory`](../scripts/factory) to `~/.local/bin/factory` (overridable via `FACTORY_BIN_DIR`).
+- Skill instructions invoke `factory <subcommand> [args...]` (for example `factory wt-up`, `factory clean-wt`, `factory ship-pr`, `factory build-pdf`).
+- Non-executable reference or template files inside the factory repository are referenced with `$(factory path)/skills/...`.
+- When adding a new script under a skill, register its subcommand in `scripts/factory` and verify with `tests/test_skill_references.py`.

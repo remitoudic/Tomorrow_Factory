@@ -32,16 +32,16 @@ A dirty worktree that holds only test artefacts (`tests/e2e/test-results/`, `pla
 
 1. **Preview first (`--dry-run` is the default safe mode):**
    ```bash
-   skills/02-build/clean-wt/scripts/clean_wt.sh --dry-run
+   factory clean-wt --dry-run
    ```
 2. **Apply cleanup after reviewing the plan:**
    ```bash
-   skills/02-build/clean-wt/scripts/clean_wt.sh --apply
+   factory clean-wt --apply
    ```
 3. **Target specific worktree IDs or a specific repo:**
    ```bash
-   skills/02-build/clean-wt/scripts/clean_wt.sh --apply 523 e2e
-   skills/02-build/clean-wt/scripts/clean_wt.sh --repo /path/to/repo --dry-run
+   factory clean-wt --apply 523 e2e
+   factory clean-wt --repo /path/to/repo --dry-run
    ```
 
 If `FACTORY_COMPOSE_PROJECT` is configured and a running container is bind-mounted on a worktree scheduled for removal, `clean_wt.sh` rebuilds the shared stack from the main checkout **before** deleting that worktree.

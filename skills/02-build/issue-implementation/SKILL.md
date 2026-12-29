@@ -33,7 +33,7 @@ The branch is `feat/<id>-<short-title>` (or `fix/<id>-<short-title>` for `type: 
 - Run every edit, test, `git`, and `gh` command for this feature inside the worktree. Never run `git checkout` in the main checkout, and never touch another feature's worktree.
 - Create the worktree and its isolated stack in one step using the factory worktree helper:
   ```bash
-  skills/04-ship/issue-solving/scripts/wt_up.sh <id> <short-title> [--prefix fix]
+  factory wt-up <id> <short-title> [--prefix fix]
   source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
   ```
   `wt_up.sh` provisions an isolated git worktree, reserves free ports for it, starts the stack in its own Compose project, and prints `READY` once the app responds. A restart keeps the same ports.
@@ -60,7 +60,7 @@ Run lint, backend, and frontend checks safely against the worktree's isolated en
 
 E2E is mandatory, not optional. For every user-visible change, write or update a Playwright (or configured E2E) spec `tests/e2e/issue_<issue-id>_<slug>.spec.ts` covering the validation criteria, commit it in the same PR, and run it against the worktree's stack with:
 ```bash
-skills/04-ship/issue-solving/scripts/wt_e2e.sh <id> --spec issue_<issue-id>_<slug>.spec.ts [--mobile]
+factory wt-e2e <id> --spec issue_<issue-id>_<slug>.spec.ts [--mobile]
 ```
 Do not run a shared-stack global E2E script from inside an isolated worktree if it restarts the main checkout's containers. If the change has no user-visible effect, state `Not applicable:` and why in the spec and PR instead of skipping silently.
 
@@ -74,7 +74,7 @@ If a required test is still failing, do not commit.
 
 Before committing, run preflight checks and confirm it passes:
 ```bash
-skills/04-ship/issue-solving/scripts/wt_preflight.sh <id> --fix
+factory wt-preflight <id> --fix
 ```
 After opening the PR, run it again with `--pr <pr-number>`.
 
@@ -110,10 +110,10 @@ End every run with this reminder, and repeat it whenever the user says the pull 
 
 ```markdown
 > **Reminder:** after PR [#<pr-number>](<pr-url>) is merged, delete the worktree:
-> `skills/04-ship/issue-solving/scripts/wt_down.sh <id> --purge`
+> `factory wt-down <id> --purge`
 > `git worktree remove <worktree-path>` (add `--force` if it still holds uncommitted test artefacts)
 > `git branch -D feat/<id>-<short-title>` (or `fix/<id>-<short-title>`)
-> Cleanup helper: `skills/02-build/clean-wt/scripts/clean_wt.sh --apply` (`--dry-run` to preview)
+> Cleanup helper: `factory clean-wt --apply` (`--dry-run` to preview)
 ```
 
 Never delete the worktree before the pull request is merged, and never without the user's go-ahead.

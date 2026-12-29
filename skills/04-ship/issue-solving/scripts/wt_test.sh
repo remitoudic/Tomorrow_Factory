@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_test.sh <issue-id> [--lint] [--backend] [--frontend]"
+check_id "$ID"
 
 if [ "$RUN_LINT" = 0 ] && [ "$RUN_BE" = 0 ] && [ "$RUN_FE" = 0 ]; then
   RUN_LINT=1; RUN_BE=1; RUN_FE=1; ALL=1

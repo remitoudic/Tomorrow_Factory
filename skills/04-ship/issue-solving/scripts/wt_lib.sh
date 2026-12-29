@@ -84,6 +84,14 @@ issue_num() {
   printf '%s' "${num:-0}"
 }
 
+# check_id <id>: stop when the issue ID is not safe to use in folder and branch names.
+# IDs do not have to be numbers: the E2E skill uses "e2e".
+check_id() {
+  case "$1" in
+    [!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|"") die "invalid issue id: '$1' (use letters, digits, '.', '_', and '-', and start with a letter or digit)" ;;
+  esac
+}
+
 # state_dir <id>: the state folder of a worktree. Moves it from the old layout, where all
 # repositories shared one folder, when its env file names a worktree of this repository.
 state_dir() {

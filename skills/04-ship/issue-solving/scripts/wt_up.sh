@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_up.sh <issue-id> [<short-title>] [--prefix feat|fix] [--worktree-only] [--restart] [--reset-db]"
+check_id "$ID"
 
 wt_init "$REPO_ARG"
 if [ "$RESET_DB" = 1 ]; then

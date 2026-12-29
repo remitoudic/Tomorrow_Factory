@@ -39,6 +39,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: ship_pr.sh <issue-id> [--dry-run] [--repo <path>]"
+check_id "$ID"
 
 wt_init "$REPO_ARG"
 

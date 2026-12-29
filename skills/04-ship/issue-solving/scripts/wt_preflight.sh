@@ -30,6 +30,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_preflight.sh <issue-id> [--fix] [--pr <pr-number>] [--cwd] [--no-e2e]"
+check_id "$ID"
 
 wt_init "$REPO_ARG"
 

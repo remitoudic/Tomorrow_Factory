@@ -25,7 +25,7 @@ REF_RE = re.compile(
 ASSET_MD_RE = re.compile(r'!\[([^\]]*)\]\((https://github\.com/user-attachments/assets/[^)]+)\)')
 FAIL_WORDS = r"(?:failed|fails?|failure|not passed|did not pass|nicht bestanden|fehlgeschlagen|durchgefallen)\b"
 PASS_WORDS = r"(?:passed|pass|passes|bestanden)\b"
-FAILED_RE = re.compile(rf"^(?:\W*[\u274c\u2717\u2718]|\W*{FAIL_WORDS})", re.IGNORECASE)
+FAILED_RE = re.compile(rf"^(?:\W*[\u274c\u2717\u2718]|\W*{FAIL_WORDS}|\W*(?:error|crash(?:ed)?|aborted|fehler|abgebrochen|abgest\u00fcrzt)\b)", re.IGNORECASE)
 PASSED_RE = re.compile(rf"^(?:\W*{PASS_WORDS}|\W*[\u2705\u2713\u2714]\W*$)", re.IGNORECASE)
 # "- **Result:** Passed. ...", "1. **Step 2 result:** Failed", "#### Ergebnis: Nicht bestanden"
 # "Expected result" is not a result.
@@ -76,8 +76,8 @@ def verdict(text):
         if result:
             words = judge(result.group(3))
             waiting = not result.group(3).strip()
-            # "Ergebnis der ..." is an ordinary sentence, and only a plain "Result:" needs a verdict.
-            if not waiting and (words != "unclear" or (result.group(2) and not result.group(1))):
+            # "Ergebnis der ..." is an ordinary sentence, and "Test result: 12 of 12" is a note.
+            if not waiting and (words != "unclear" or (result.group(2) and not re.search(r"overall|final|test|manual|check", result.group(1), re.IGNORECASE))):
                 found.add(words)
         elif waiting and line.strip():
             if judge(line) != "unclear":

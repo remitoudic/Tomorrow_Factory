@@ -53,6 +53,9 @@ CASES = {
         "- **Result:** Passed.\n**Step 2 result:** Failed",
         "- **Result:** Passed.\n**Result:**\n\nFailed.",
         "- **Result:** \u274c No banner",
+        "- **Result:** Passed.\n**Step 2 result:** Crashed",
+        "- **Result:** Passed.\n**Test result:** Error: 500",
+        "- **Result:** Passed.\n**Testergebnis:** Abgebrochen",
         "- **Result:** Passed.\n**Overall result:** Failed",
         "- **Result:** Passed.\n**Test result:** Failed",
         "- **Result:** Passed.\n- \u274c **Result:** Failed",
@@ -63,6 +66,7 @@ CASES = {
         "Not all steps passed.\n- **Result:** Passed.",
     ],
     "unclear": ["- **Result:** Skipped.", "- **Result:** Passed.\n- **Result:** The banner shows", "- **Ergebnis:** offen",
+                "- **Result:** Passed.\n**Step 2 result:** Skipped",
                 "| Step | Result |\n|---|---|\n| login | Passed |\n| pay | |"],
     "missing": ["", "All steps passed.", "- **Result:**", "The failed-login banner shows"],
 }

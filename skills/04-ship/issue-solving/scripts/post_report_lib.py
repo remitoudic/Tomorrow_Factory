@@ -28,12 +28,13 @@ PASS_WORDS = r"(?:passed|pass|passes|bestanden)\b"
 FAILED_RE = re.compile(rf"^(?:\W*[\u274c\u2717\u2718]|\W*{FAIL_WORDS})", re.IGNORECASE)
 PASSED_RE = re.compile(rf"^(?:\W*{PASS_WORDS}|\W*[\u2705\u2713\u2714]\W*$)", re.IGNORECASE)
 # "- **Result:** Passed. ...", "1. **Step 2 result:** Failed", "#### Ergebnis: Nicht bestanden"
+# "Expected result" is not a result.
 RESULT_RE = re.compile(
-    r"^[\s>*+#_-]*(?:\d+[.)][\s*_]*)?(?:(?:step|schritt)\s*\d+\s*)?(?:Result|Ergebnis)\b[\s*_]*(:?)[\s*_]*(.*)$",
-    re.IGNORECASE)
+    r"^(?:[^\w|]|_)*(?:\d+[.)][\s*_]*)?((?:(?:overall|final|test|manual|check|step|schritt)\s*\d*\s*)*)"
+    r"(?:Result|(?:Gesamt|Test)?ergebnis)\b(?:\s*\([^)]*\))?[\s*_]*(:?)[\s*_]*(.*)$", re.IGNORECASE)
 # A cell outside a result column: the verdict alone or before punctuation, unlike "Failed login shows a banner".
 CELL_RE = re.compile(rf"^\W*(?:({FAIL_WORDS})|{PASS_WORDS})\s*(?:[*_`]*\s*$|[^\w\s])", re.IGNORECASE)
-LABEL_RE = re.compile(r"^\W*(?:result|ergebnis|status|verdict)\W*$", re.IGNORECASE)
+LABEL_RE = re.compile(r"^\W*(?:result|ergebnis|verdict)\W*$", re.IGNORECASE)
 
 
 def judge(words):
@@ -58,8 +59,8 @@ def table_verdicts(rows):
                 yield judge(cell)
             elif match:
                 yield "failed" if match.group(1) else "passed"
-            elif re.fullmatch(r"\W*[\u274c\u2717\u2718]\W*", cell):
-                yield "failed"
+            elif re.fullmatch(r"\W*[\u274c\u2717\u2718\u2705\u2713\u2714]\W*", cell):
+                yield judge(cell)
 
 
 def verdict(text):
@@ -73,13 +74,14 @@ def verdict(text):
         table = []
         result = RESULT_RE.match(line)
         if result:
-            words = judge(result.group(2))
-            waiting = not result.group(2).strip()
-            # Without a colon, "Ergebnis der ..." is an ordinary sentence.
-            if not waiting and (result.group(1) or words != "unclear"):
+            words = judge(result.group(3))
+            waiting = not result.group(3).strip()
+            # "Ergebnis der ..." is an ordinary sentence, and only a plain "Result:" needs a verdict.
+            if not waiting and (words != "unclear" or (result.group(2) and not result.group(1))):
                 found.add(words)
         elif waiting and line.strip():
-            found.add(judge(line))
+            if judge(line) != "unclear":
+                found.add(judge(line))
             waiting = False
         if re.search(r"\bnot all steps passed\b", line, re.IGNORECASE):
             found.add("failed")

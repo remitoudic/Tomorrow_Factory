@@ -14,7 +14,7 @@ MARKUP = r"[\s\[*_`]*"  # The tool name can be a Markdown link, bold, or code.
 CHECKS = (
     ("AI attribution", re.compile(
         rf"(?im)^\s*(?:Co-authored-by|Signed-off-by)\s*:.*\b{TOOLS}\b"
-        rf"|(?<![A-Za-z0-9])(?:Generated\s+(?:by|with)|Made\s+with)\b{MARKUP}(?:{TOOLS}|AI)\b")),
+        rf"|(?<![A-Za-z0-9])(?:Generated\s+(?:by|with)|Made\s+with)\b{MARKUP}(?:{TOOLS}|AI)(?![A-Za-z0-9])")),
     ("auto-closing keyword", re.compile(r"(?i)\b(?:Closes?|Closed|Fix(?:es|ed)?|Resolves?|Resolved)\s+#[0-9]+")),
 )
 

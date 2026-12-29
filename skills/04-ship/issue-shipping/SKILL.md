@@ -3,7 +3,7 @@ name: issue-shipping
 argument-hint: <issue-number>
 description: >-
   Same end-to-end run as /issue-solving (spec, worktree, code, tests, pull
-  request, manual checks, report on the GitHub issue), followed by gated
+  request, independent review, manual checks, report on the GitHub issue), followed by gated
   squash-merge into the default branch and deployment monitoring. Merges only
   when every gate in ship_pr.sh passes. Use only when explicitly asked to solve
   and merge/ship an issue.
@@ -22,11 +22,13 @@ Follow `issue-solving` (`SKILL.md`) completely across Phases 1–3 with these ad
 - **Explicit scope:** invoking `/issue-shipping` for an issue authorizes gated merge of **that issue's PR only** through `ship_pr.sh` — never direct pushes to `${FACTORY_DEFAULT_BRANCH:-main}`.
 - **Roadmap:** append `- [ ] **Phase 4: Merge & Deployment**` to the launch roadmap.
 - **Full-suite E2E gate:** the last full E2E run must report `NEW: 0` and `not run: 0`.
+- **Independent review:** `/issue-review` must have a posted result for the current code. `ship_pr.sh` checks this. Code changes in Phase 4, for example after a merge conflict, need a new review.
 - **Resuming:** if `wt_state.sh` prints `NEXT=done` with an open PR, start Phase 4 directly.
 
 Stop before Phase 4 and leave the PR open if:
 - Any test or manual verification step failed or was skipped
 - Any **Open choice** or unconfirmed legal/billing/destructive-data migration remains
+- A review finding with severity high, or an unmet criterion, is open and the user did not accept it
 - The user requested to hold before merging
 
 ## 2. Phase 4: Gated Merge & Deployment
@@ -41,7 +43,8 @@ Stop before Phase 4 and leave the PR open if:
      Deployment previews and other commit statuses do not count as CI.
    - Other `CHECKS` failures: fix failed checks, and wait for running checks and workflows. The script watches the checks for `FACTORY_CI_WAIT_SECONDS`, because GitHub registers them one by one after a push, and reads them again just before the merge.
    - `DEPLOY_RUNNING`: wait for completion and re-run `--dry-run`.
-   - `REVIEW`: address requested changes via the follow-up round in `/issue-solving`.
+   - `REVIEW` with `changes requested`: address them via the follow-up round in `/issue-solving`.
+   - Other `REVIEW` failures: the current code has no independent review. Run `/issue-review` and post its result. There is no setting to skip this gate.
 3. **Execute gated squash-merge & watch deployment:**
    ```bash
    factory ship-pr <id>

@@ -202,6 +202,41 @@ find_branch() {
   done
 }
 
+# review_base <repo>: the branch that a change is compared with.
+review_base() {
+  if git -C "$1" rev-parse -q --verify "refs/remotes/origin/$FACTORY_DEFAULT_BRANCH" >/dev/null; then
+    printf 'refs/remotes/origin/%s' "$FACTORY_DEFAULT_BRANCH"
+  else
+    printf 'refs/heads/%s' "$FACTORY_DEFAULT_BRANCH"
+  fi
+}
+
+# review_change <repo> <commit> <id>: a checksum of the change that a review covers. Line
+# numbers, commit IDs, and the test report do not count, so a review stays valid after a
+# rebase without conflicts. The options make it independent of the git settings of a machine.
+review_change() {
+  local base text
+  base="$(git -C "$1" merge-base "$(review_base "$1")" "$2" 2>/dev/null)" || return 1
+  text="$(set -o pipefail
+    git -C "$1" -c core.quotePath=true diff --no-ext-diff --no-textconv --no-color --no-renames --binary --full-index \
+      -U3 --inter-hunk-context=0 --diff-algorithm=myers --indent-heuristic --submodule=short --ignore-submodules=none \
+      --src-prefix=a/ --dst-prefix=b/ -O/dev/null "$base" "$2" -- . \
+      ":(exclude)docs/testing/issue_${3}_manual_checks" ":(exclude)docs/testing/issue_$(issue_num "$3")_manual_checks" \
+      | LC_ALL=C sed -e '/^index /d' -e 's/^@@ .*/@@/' | git hash-object --stdin)" || return 1
+  printf '%s' "$text"
+}
+
+# review_status <pr> <change>: approved or accepted (with open remarks) for this change,
+# outdated, missing, or unknown. Anyone can comment on a public pull request, so only
+# comments of people with access to the repository count. Run it inside the repository.
+review_status() {
+  local status
+  status="$(gh pr view "$1" --json comments -q '[.comments[]? | select(.viewerDidAuthor or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body | capture("^<!-- factory-review change=(?<c>[0-9a-f]+) result=(?<r>approved|accepted) -->")] | if length == 0 then "missing" else ([.[] | select(.c == "'"$2"'")] | last | .r) // "outdated" end' 2>/dev/null)" || status=""
+  case "$status" in approved|accepted|outdated|missing) ;; *) status=unknown ;; esac
+  [ -n "$2" ] || status=unknown
+  printf '%s' "$status"
+}
+
 restore_other_testing_files() {
   local wt="$1" id="$2" num f
   num="$(issue_num "$id")"

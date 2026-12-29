@@ -3,16 +3,17 @@ name: issue-solving
 argument-hint: <issue-number>
 description: >-
   End-to-end autonomous resolution of a GitHub issue combining /issue-description,
-  /issue-implementation, and /issue-testing. Writes the feature specification in
+  /issue-implementation, /issue-review, and /issue-testing. Writes the feature specification in
   docs/features/, creates an isolated worktree branch, implements the code, runs
-  automated tests, opens a pull request, verifies mergeability, executes manual
+  automated tests, opens a pull request, verifies mergeability, has the change
+  reviewed by independent AI tools, executes manual
   verification checks with screenshots and PDF generation, and posts the report
   on the GitHub issue. Logs progress at every phase.
 ---
 
 # Issue Solving (`issue-solving`)
 
-Take one GitHub issue from problem statement to a verified pull request with screenshot proof on the issue. Combines `/issue-description`, `/issue-implementation`, and `/issue-testing`.
+Take one GitHub issue from problem statement to a verified pull request with screenshot proof on the issue. Combines `/issue-description`, `/issue-implementation`, `/issue-review`, and `/issue-testing`.
 
 All project-specific paths, branches, and test commands come from `factory.config.env` (see `factory.config.example.env`). Ensure `sync_skills.sh` has been run so `factory` is installed on `PATH` (default `~/.local/bin/factory`).
 
@@ -23,9 +24,10 @@ All project-specific paths, branches, and test commands come from `factory.confi
   ```bash
   factory wt-state <id>
   ```
-  `wt_state.sh` prints `NEXT=<phase1|phase2-implement|phase2-pr|phase3|phase3-push|phase3-post|done>` so resumed runs pick up at the first missing deliverable:
+  `wt_state.sh` prints `NEXT=<phase1|phase2-implement|phase2-pr|phase2-review|phase3|phase3-push|phase3-post|done>` so resumed runs pick up at the first missing deliverable:
   - `phase1`: start at Phase 1.
   - `phase2-implement` / `phase2-pr`: spec exists; implement or finish tests and open the PR.
+  - `phase2-review`: PR exists, but its current code has no posted review; run `/issue-review`.
   - `phase3`: PR exists; run manual checks, commit report, and post comment.
   - `phase3-push`: report committed locally; push and run `post_report.sh`.
   - `phase3-post`: report pushed; run `post_report.sh`.
@@ -34,11 +36,12 @@ All project-specific paths, branches, and test commands come from `factory.confi
 
 ## Mandatory Deliverables
 
-A run is complete only when all three exist (never push directly to `${FACTORY_DEFAULT_BRANCH:-main}` or `production`):
+A run is complete only when all four exist (never push directly to `${FACTORY_DEFAULT_BRANCH:-main}` or `production`):
 
 1. **Pull request** from `feat/<id>-<short-title>` (or `fix/<id>-<short-title>`). Diff includes `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md`, implementation, unit/integration tests, and a passing E2E spec `tests/e2e/issue_<id>_<slug>.spec.ts` (unless marked `Not applicable:` with reason).
 2. **Verification report** committed and pushed to the feature branch in `docs/testing/issue_<id>_manual_checks/`: `issue-<id>.pdf`, screenshots (`step*.png`), and `report.md`. Scratch files (`cases.json`, `pages.json`, `*.png.txt`, `failure.*`) stay in `$WT_LOG_DIR`, never in git.
 3. **GitHub issue comment** containing `report.md` and attached screenshots normalized to `width="420"` (desktop) / `width="390"` (mobile) via `post_report.sh`.
+4. **Independent review** of the current code, posted on the pull request by `/issue-review`.
 
 If any manual check fails in Phase 3, commit and push the failed report to the branch, **skip posting the issue comment**, and report the failure. Never email reports or alter GitHub issue open/closed status.
 
@@ -84,7 +87,8 @@ source "$(factory wt-env <id>)"
    factory wt-preflight <id> --pr <pr-number>
    ```
    Zero AI/agent trailers and zero auto-closing keywords (`Closes`/`Fixes`/`Resolves`).
-5. Verify `gh pr view --json mergeable`; rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, re-test, and `--force-with-lease` if behind or `CONFLICTING`. Post `Phase 2 Complete`.
+5. Verify `gh pr view --json mergeable`; rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, re-test, and `--force-with-lease` if behind or `CONFLICTING`.
+6. **Independent review:** follow `/issue-review` (`$(factory path)/skills/03-verify/issue-review/SKILL.md`) until its result is posted on the PR. Do this before Phase 3, so that the manual checks run on the reviewed code. Then post `Phase 2 Complete`.
 
 ## Phase 3: Visual Testing & Reporting (`/issue-testing`)
 
@@ -107,7 +111,8 @@ source "$(factory wt-env <id>)"
 
 1. Restart the worktree stack (`wt_up.sh <id> --restart`), apply fixes in the worktree, and update the spec if behavior changed.
 2. Re-run `wt_test.sh`, `wt_e2e.sh`, and `wt_preflight.sh <id> --fix`, then commit and push.
-3. Re-run affected manual checks, rebuild the PDF + `report.md`, commit, push, and run `post_report.sh <id> <outDir> --update`.
+3. If the code changed, run `/issue-review` again and post the new result.
+4. Re-run affected manual checks, rebuild the PDF + `report.md`, commit, push, and run `post_report.sh <id> <outDir> --update`.
 
 ## Worktree Cleanup Reminder
 

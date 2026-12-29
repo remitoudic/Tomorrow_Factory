@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|
 | **1. Plan** | The AI asks questions until the request is clear, then writes a plan. | A written description of what will be built and how it will be tested |
 | **2. Build** | The AI writes the code in its own workspace, away from the live product. | A proposed change, ready to check |
-| **3. Check** | The AI runs automated tests, uses the app as a person would, and fixes problems it finds. | Test results and a report with screenshots |
+| **3. Check** | The AI runs automated tests, uses the app as a person would, and fixes problems it finds. Other AI tools review the change independently. | Test results, an independent review, and a report with screenshots |
 | **4. Release** | When you ask for a release, the change is added to the product, but only if every required check passes. | The change in the product, with its release monitored |
 
 ### An example
@@ -67,7 +67,6 @@ The four steps above are available today. We estimate that they cover 60–65% o
 | Planned addition | What it will do |
 |---|---|
 | [Security check](./TODO/01-security-and-secrets-gate.md) | Look for security weaknesses and exposed passwords |
-| [Independent review](./TODO/02-adversarial-code-review-gate.md) | Have a second AI examine the work of the first |
 | [Easier project setup](./TODO/03-repo-onboarding-and-ci-bootstrap.md) | Prepare a new project for the factory automatically |
 | [Monitoring after release](./TODO/04-post-deploy-observability-and-rollback.md) | Watch for problems and undo a bad release |
 | [Cost and performance tracking](./TODO/05-factory-metrics-cost-and-evals.md) | Measure speed, cost, and quality |
@@ -143,7 +142,7 @@ To run the factory on a GitHub issue, use one of these skills in your coding age
 
 ## Skills by Stage
 
-There are 15 skills, stored in `skills/<stage>/<skill-name>/`. Project-specific settings come from [`factory.config.example.env`](./factory.config.example.env).
+There are 16 skills, stored in `skills/<stage>/<skill-name>/`. Project-specific settings come from [`factory.config.example.env`](./factory.config.example.env).
 
 | Stage | Skill | What it does |
 |---|---|---|
@@ -157,6 +156,7 @@ There are 15 skills, stored in `skills/<stage>/<skill-name>/`. Project-specific 
 | **02-build** (Build) | `issue-implementation` | Implements a spec in its own worktree and opens a PR |
 | | `clean-wt` | Removes worktrees whose work is already merged |
 | **03-verify** (Check) | `no-mistakes` | Runs review, tests, lint, docs, and CI checks |
+| | `issue-review` | Has other AI tools review the change and posts the result on the PR |
 | | `issue-testing` | Runs the manual checks and reports with screenshots |
 | | `run-e2e-local` | Runs E2E tests locally and fixes failures |
 | | `run-e2e-remote` | Runs E2E tests on a remote machine and fixes failures |

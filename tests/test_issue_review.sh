@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+. "$(dirname "$0")/lib.sh"
+command -v jq >/dev/null 2>&1 || { fail "jq is required"; finish; }
+fake_gh_json
+REVIEW="$ROOT/skills/03-verify/issue-review/scripts/review.sh"
+new_repo "$TMP/r"; APP="$TMP/r/app"; WT="$TMP/r/wt-9"
+printf 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n' > "$APP/list.txt"; commit "$APP" base; git -C "$APP" push -q origin main
+"$SK/wt_up.sh" 9 demo --worktree-only --repo "$APP" >/dev/null
+mkdir -p "$WT/docs/features"; echo "# Requirement: add ELEVEN" > "$WT/docs/features/9-demo.md"
+echo ELEVEN >> "$WT/list.txt"; commit "$WT" work; git -C "$WT" push -q -u origin feat/9-demo
+RD="$(state_of "$APP")/9/review"
+
+# Only fake tools: the real ones of this machine must not run.
+NOTOOLS="$TMP/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+for t in python3 jq git; do ln -sf "$(command -v $t)" "$TMP/bin/$t"; done
+tool() { printf '#!/bin/bash\necho "$0 $*" >> "%s/calls"\n%s\n' "$TMP" "$2" > "$TMP/bin/$1"; chmod +x "$TMP/bin/$1"; }
+OK='echo "fine"; echo "VERDICT: approve"'; BAD='echo "1. high: ELEVEN is wrong"; echo "**VERDICT: changes needed**"'
+review() { out="$(PATH="$NOTOOLS" "$REVIEW" 9 "$@" --repo "$APP" 2>&1)"; rc=$?; }
+
+review; eq "no tool: exit 3" "$rc" 3; has "no tool: says what to do" "$out" "factory review 9 --add <name> <file>"
+ok "bundle: files" test -f "$RD/bundle/repo/list.txt" -a -f "$RD/bundle/prompt.md"
+has "bundle: change" "$(cat "$RD/bundle/change.diff")" "+ELEVEN"; has "bundle: requirement" "$(cat "$RD/bundle/issue.md")" "add ELEVEN"
+
+# Without settings: the first two tools that work.
+tool claude "$OK"; tool grok 'echo "please log in" >&2; exit 1'; tool agy 'echo "I approve of this."'; tool cursor-agent "$OK"; tool opencode "$OK"
+review --focus "nothing is lost"
+eq "automatic: exit 0" "$rc" 0
+has "automatic: failure with its reason" "$out" "REVIEWER grok: failed: exit code 1, please log in"
+has "automatic: no verdict is a failure" "$out" "REVIEWER antigravity: failed: no verdict"
+has "automatic: next tool runs" "$out" "REVIEWER cursor: approve"; hasnt "automatic: stops after two" "$out" "opencode"
+has "focus: in the prompt" "$(cat "$RD/bundle/prompt.md")" "First priority of this review: nothing is lost"
+has "read-only options" "$(cat "$TMP/calls")" "--tools Read,Grep,Glob"
+export FACTORY_REVIEWER_CLAUDE_MODEL=other; review; has "model setting" "$(cat "$TMP/calls")" "--model other"; unset FACTORY_REVIEWER_CLAUDE_MODEL
+
+# Settings: chosen reviewers and an unknown tool that reads the standard input.
+export FACTORY_REVIEWERS="claude, my-tool missing" FACTORY_REVIEWER_MY_TOOL_CMD='grep -c "independent reviewer"; pwd; echo "VERDICT: Approved"'
+review; eq "settings: exit 0" "$rc" 0
+has "settings: custom tool" "$out" "REVIEWER my-tool: approve"; has "settings: runs in the bundle" "$out" "1
+$RD/bundle"
+has "settings: missing tool is reported" "$out" "REVIEWER missing: failed: not installed"; hasnt "settings: no other tool" "$out" "cursor"
+has "list" "$(PATH="$NOTOOLS" "$REVIEW" --list --repo "$APP")" "my-tool: available"
+FACTORY_REVIEWERS="../x" review; eq "invalid name: exit 1" "$rc" 1
+export FACTORY_REVIEWERS="slow" FACTORY_REVIEWER_SLOW_CMD='echo "VERDICT: approve"; sleep 30 & echo $! > pid; wait' FACTORY_REVIEW_TIMEOUT_SECONDS=1
+review; eq "time limit: exit 3" "$rc" 3; has "time limit: not an approval" "$out" "REVIEWER slow: failed: no answer within 1 seconds"
+sleep 0.2; ok "time limit: child programs are stopped" bash -c "! kill -0 $(cat "$RD/bundle/pid") 2>/dev/null"
+unset FACTORY_REVIEW_TIMEOUT_SECONDS
+
+# Results on the pull request.
+echo "Checked everything." > "$TMP/sum.md"
+pr() { echo '[{"number":5}]' > "$TMP/gh/pr-list.json"; printf '{"headRefOid":"%s"}' "$(git -C "$WT" rev-parse HEAD)" > "$TMP/gh/pr-view.json"; echo '"posted"' > "$TMP/gh/pr-comment.json"; }
+pr; review --post "$TMP/sum.md"; eq "post without a finished reviewer: refused" "$rc" 1
+echo "looks good" > "$TMP/r1"; review --add helper "$TMP/r1"; eq "--add without a verdict: refused" "$rc" 1
+echo "$(eval "$BAD")" > "$TMP/r1"; review --add helper "$TMP/r1"; eq "--add: exit 2" "$rc" 2; has "--add: shown" "$out" "REVIEWER helper: changes needed"
+review --post "$TMP/sum.md"; eq "post with changes needed: refused" "$rc" 1; has "  and says why" "$out" "--accept"
+review --post "$TMP/sum.md" --accept "ELEVEN is required"; eq "post with a reason: exit 0" "$rc" 0
+body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -->"; has "comment: reason" "$body" "ELEVEN is required"
+has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"
+echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
+
+# A later round sees the earlier findings. An old approval does not cover new code.
+export FACTORY_REVIEWERS="claude"; echo TWELVE >> "$WT/list.txt"
+review; eq "uncommitted work: refused" "$rc" 1; has "  and says why" "$out" "commit them first"
+commit "$WT" more; pr; review --post "$TMP/sum.md" --accept x; has "post after a code change: refused" "$out" "the code changed after the review"
+review; has "later round: earlier findings" "$(cat "$RD/bundle/previous.md")" "ELEVEN is wrong"
+has "later round: prompt" "$(cat "$RD/bundle/prompt.md")" "This is a later round"
+review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( printf '{"headRefOid":"abc"}' > "$TMP/gh/pr-view.json"; review --post "$TMP/sum.md"; echo "$out")" "push first"
+eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
+
+# The checksum of the change.
+change() { ( . "$SK/wt_lib.sh"; wt_init "$APP"; review_change "$APP" feat/9-demo 9 ); }
+before="$(change)"
+mkdir -p "$WT/docs/testing/issue_9_manual_checks"; echo x > "$WT/docs/testing/issue_9_manual_checks/report.md"; commit "$WT/docs/testing/issue_9_manual_checks" note; eq "report commit: same change" "$(change)" "$before"
+{ echo zero; cat "$APP/list.txt"; } > "$TMP/l"; cp "$TMP/l" "$APP/list.txt"; commit "$APP" other; git -C "$APP" push -q origin main
+git -C "$WT" rebase -q origin/main; eq "rebase with moved lines: same change" "$(change)" "$before"
+git -C "$APP" config diff.noprefix true; git -C "$APP" config diff.context 9; git -C "$APP" config color.diff always; eq "other git settings: same change" "$(change)" "$before"
+sed 's/TWELVE/ TWELVE/' "$WT/list.txt" > "$TMP/l"; cp "$TMP/l" "$WT/list.txt"; commit "$WT" space; ok "only a space: other change" test "$(change)" != "$before"
+before="$(change)"; chmod +x "$WT/list.txt"; git -C "$WT" commit -qam mode; ok "file mode: other change" test "$(change)" != "$before"
+printf '\0\1' > "$WT/a.bin"; commit "$WT" bin1; before="$(change)"; printf '\0\2' > "$WT/a.bin"; commit "$WT" bin2; ok "binary file: other change" test "$(change)" != "$before"
+finish

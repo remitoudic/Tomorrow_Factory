@@ -42,6 +42,13 @@ git -C "$WT" add -A
 git -C "$WT" commit -qm "feat(demo): implement issue 9"
 git -C "$WT" push -q -u origin feat/9-demo
 
+# review <author association> <result> [<change>]: a review comment for the current code.
+review() {
+  local change="${3:-$(. "$SK/wt_lib.sh"; wt_init "$APP"; review_change "$WT" HEAD 9)}"
+  printf '{"authorAssociation":"%s","viewerDidAuthor":false,"body":"<!-- factory-review change=%s result=%s -->\\nok"}' "$1" "$change" "$2"
+}
+comments() { jq ".comments = [$1]" "$TMP/gh/pr-view.json" > "$TMP/gh/pr-view.tmp" && mv "$TMP/gh/pr-view.tmp" "$TMP/gh/pr-view.json"; }
+
 write_gh_ok() {
   local sha
   sha="$(git -C "$WT" rev-parse HEAD)"
@@ -68,6 +75,7 @@ EOF
 }
 EOF
   echo '[]' > "$TMP/gh/run-list.json"
+  comments "$(review OWNER approved)"
 }
 
 run_dry() {
@@ -94,6 +102,17 @@ jq '.reviewDecision = "CHANGES_REQUESTED"' "$TMP/gh/pr-view.json" > "$TMP/gh/pr-
 run_dry
 eq "REVIEW fails: exit 1" "$rc" 1
 has "REVIEW fails: named" "$out" "FAIL  REVIEW:"
+
+# 3b. The independent review must cover the current code
+blocked() { run_dry; eq "$1: exit 1" "$rc" 1; has "$1: named" "$out" "FAIL  REVIEW: $2"; has "$1: resume step" "$out" "NEXT=phase2-review"; }
+write_gh_ok; comments ""; blocked "no review" "no independent review on the PR"
+comments "$(review NONE approved),$(review CONTRIBUTOR approved)"; blocked "review of a stranger" "no independent review on the PR"
+comments "$(review OWNER approved 0123abc)"; blocked "review of other code" "the code changed after the independent review"
+comments "$(review OWNER rejected)"; blocked "unknown result" "no independent review on the PR"
+comments '{"authorAssociation":"OWNER","body":"I quote: <!-- factory-review change=0 result=approved -->"}'; blocked "quoted marker" "no independent review on the PR"
+comments "$(review OWNER approved 0123abc),$(review COLLABORATOR accepted),$(review NONE approved 0456)"; run_dry
+eq "newer review with accepted remarks: exit 0" "$rc" 0; has "newer review with accepted remarks: shown" "$out" "open remarks accepted on the PR"
+comments '{"authorAssociation":"NONE","viewerDidAuthor":true,"body":"'"$(review X approved | jq -r .body | head -1)"'"}'; run_dry; eq "own comment: exit 0" "$rc" 0
 
 # 4. WORKTREE fails when untracked file exists
 write_gh_ok

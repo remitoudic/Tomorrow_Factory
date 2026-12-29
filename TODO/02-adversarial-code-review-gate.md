@@ -3,6 +3,8 @@ title: Add independent adversarial code review gate before merge
 type: feature
 ---
 
+> **Partly built.** The [`issue-review`](../skills/03-verify/issue-review/SKILL.md) skill reviews each change with independent AI tools, and `ship_pr.sh` requires its result. Still open from this plan: `check_test_rigor.py`, the automatic check for skipped, deleted, or empty tests.
+
 ## 1. Problem
 
 - **What is wrong.** Today, the same agent session (or `no-mistakes` CLI if installed) writes the implementation, runs tests, and opens the PR. Without an independent adversarial review pass, subtle issues—spec drift, missing edge cases, backward-incompatible API changes, unsafe database migrations, or weakened test assertions—can slip through green tests.

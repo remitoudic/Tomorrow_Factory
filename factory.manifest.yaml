@@ -50,6 +50,9 @@ stages:
       - name: no-mistakes
         path: skills/03-verify/no-mistakes
         role: Multi-gate validation pipeline covering review, tests, lint, docs, and CI.
+      - name: issue-review
+        path: skills/03-verify/issue-review
+        role: Has the change reviewed by independent AI tools and posts the result on the PR.
       - name: issue-testing
         path: skills/03-verify/issue-testing
         role: Executes Playwright manual checks, generates PDF/Markdown proof, and reports on GitHub.
@@ -66,7 +69,7 @@ stages:
     skills:
       - name: issue-solving
         path: skills/04-ship/issue-solving
-        role: End-to-end orchestrator combining spec, worktree build, E2E, and visual QA.
+        role: End-to-end orchestrator combining spec, worktree build, E2E, independent review, and visual QA.
       - name: issue-shipping
         path: skills/04-ship/issue-shipping
         role: Wraps issue-solving with merge-readiness gating, squash-merge, and deploy tracking.
@@ -84,7 +87,7 @@ roadmap_gaps:
     title: Security & Secrets Gate
   - id: TODO-02
     path: TODO/02-adversarial-code-review-gate.md
-    status: todo
+    status: partial
     title: Adversarial Code Review Gate
   - id: TODO-03
     path: TODO/03-repo-onboarding-and-ci-bootstrap.md

@@ -102,6 +102,7 @@ EOF
 is_artefact_path() {
   local p="$1"
   case "$p" in
+    */) return 1 ;; # git lists a nested repository this way, and it can hold commits
     tests/e2e/test-results/*|tests/e2e/test-results) return 0 ;;
     tests/e2e/playwright-report/*|tests/e2e/playwright-report) return 0 ;;
     playwright-report/*|playwright-report) return 0 ;;
@@ -183,6 +184,16 @@ has_no_own_commits() {
   git -C "$MAIN_DIR" rev-list --first-parent "$MERGE_TARGET" 2>/dev/null | grep -x "$1" >/dev/null
 }
 
+# git_refuses <wt>: print why git would not remove this worktree. Checked before
+# the stack is stopped, so that a kept worktree keeps running.
+git_refuses() {
+  if [ -f "$(git -C "$1" rev-parse --absolute-git-dir)/locked" ]; then
+    printf 'the worktree is locked'
+  elif git -C "$1" ls-files -s | grep '^160000 ' >/dev/null; then
+    printf 'it contains git submodules, remove it by hand'
+  fi
+}
+
 compose_working_dir() {
   [ -n "${FACTORY_COMPOSE_PROJECT:-}" ] || return 0
   command -v docker >/dev/null 2>&1 || return 0
@@ -242,6 +253,7 @@ classify_worktree() {
   if [ -z "$reason" ] && [ "$dirty" = "dirty" ]; then
     reason="uncommitted product changes"
   fi
+  [ -n "$reason" ] || reason="$(git_refuses "$wt")"
 
   if [ -n "$reason" ]; then
     KEEP_LINES="${KEEP_LINES}${KEEP_LINES:+$'\n'}KEEP $wt ($br): $reason"
@@ -344,10 +356,11 @@ while IFS='|' read -r wt id br dirty pr_num pr_url head; do
   [ -n "$wt" ] || continue
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
-    "${FACTORY_WT_DOWN_SCRIPT}" "$id" --purge || true
+    # No --purge: the state folder is deleted below, once the worktree is really gone.
+    "${FACTORY_WT_DOWN_SCRIPT}" "$id" || true
   fi
   # The stop script can take a while and can write files, so look again.
-  unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
+  unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed while its stack was being stopped"; continue; }
   force=""
   [ "$(worktree_dirty_kind "$wt")" = "artefacts" ] && force="--force"
   if ! git -C "$MAIN_DIR" worktree remove $force "$wt"; then

@@ -80,19 +80,31 @@ out="$(FAKE_GH_OUT="$(merged "$OLD")" "$CLEAN" --dry-run 7)"
 has "reused branch name, ID passed: removed" "$out" "REMOVE $TMP/a/wt-7 "
 
 # The stop script leaves a file or a commit behind after the first check.
-down() { printf '#!/bin/bash\n%s\n' "$1" > "$TMP/down.sh"; chmod +x "$TMP/down.sh"; }
+# It calls the real wt_down.sh first, like a configured project.
+down() { printf '#!/bin/bash\n"%s" "$@" >/dev/null\n%s\n' "$SK/wt_down.sh" "$1" > "$TMP/down.sh"; chmod +x "$TMP/down.sh"; }
+export FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" FACTORY_STACK_DOWN_CMD="touch '$TMP/stopped'"
 STATE="$XDG_CACHE_HOME/code-factory-wt/6"; mkdir -p "$STATE"
-down "echo x > '$TMP/a/wt-6/late.py'"
-out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" "$CLEAN" --apply 6 2>&1)"; rc=$?
+apply6() { rm -f "$TMP/stopped"; out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --apply 6 2>&1)"; rc=$?; }
+kept6() { test -d "$TMP/a/wt-6" -a -n "$(git branch --list feat/6-demo)" -a -d "$STATE"; }
+down "echo x > '$TMP/a/wt-6/late.py'"; apply6
 eq "file appears after the check: exit code 1" "$rc" 1
-has "file appears after the check: explained" "$out" "KEEP $TMP/a/wt-6: it changed after the check"
-ok "file appears after the check: file, branch, and state survive" test -f "$TMP/a/wt-6/late.py" -a -n "$(git branch --list feat/6-demo)" -a -d "$STATE"
+has "file appears after the check: explained" "$out" "KEEP $TMP/a/wt-6: it changed while its stack was being stopped"
+ok "file appears after the check: file, branch, and state survive" test -f "$TMP/a/wt-6/late.py"; ok "  and nothing is deleted" kept6
 rm "$TMP/a/wt-6/late.py"
-down "cd '$TMP/a/wt-6' && echo x > c.txt && git add -A && git commit -qm late"
-out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" "$CLEAN" --apply 6 2>&1)"
+down "cd '$TMP/a/wt-6' && echo x > c.txt && git add -A && git commit -qm late"; apply6
 ok "commit appears after the check: worktree and branch survive" test -f "$TMP/a/wt-6/c.txt" -a "$(git rev-parse feat/6-demo)" = "$(sha 6)"
-git worktree lock "$TMP/a/wt-6"
-out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --apply 6 2>&1)"; rc=$?
-eq "git refuses the removal: exit code 1" "$rc" 1
-ok "git refuses the removal: worktree and branch survive" test -d "$TMP/a/wt-6" -a -n "$(git branch --list feat/6-demo)"
+down ""
+git worktree lock "$TMP/a/wt-6"; apply6; git worktree unlock "$TMP/a/wt-6"
+has "locked: kept" "$out" "KEEP $TMP/a/wt-6 (feat/6-demo): the worktree is locked"
+ok "locked: worktree, branch, and state survive" kept6
+ok "locked: stack is not stopped" test ! -e "$TMP/stopped"
+mkdir -p "$TMP/a/wt-6/reports"; new_repo "$TMP/a/wt-6/reports/nested"; rm -rf "$TMP/a/wt-6/reports/nested/origin.git"; apply6
+has "another git repository in reports/: kept" "$out" "uncommitted product changes"
+rm -rf "$TMP/a/wt-6/reports/nested"
+git -C "$TMP/a/wt-6" update-index --add --cacheinfo "160000,$(sha 6),lib"; mkdir "$TMP/a/wt-6/lib"; git -C "$TMP/a/wt-6" commit -qm submodule; apply6
+has "submodule: kept" "$out" "it contains git submodules"
+ok "submodule: stack is not stopped" test ! -e "$TMP/stopped"
+git -C "$TMP/a/wt-6" rm -q --cached lib; git -C "$TMP/a/wt-6" commit -qm "no submodule"; apply6
+eq "nothing in the way: succeeds" "$rc" 0
+ok "nothing in the way: stack stopped, worktree and state removed" test -e "$TMP/stopped" -a ! -e "$TMP/a/wt-6" -a ! -e "$STATE"
 finish

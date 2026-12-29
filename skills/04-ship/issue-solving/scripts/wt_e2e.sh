@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_e2e.sh <issue-id> [--spec <spec-name>] [--mobile]"
+check_id "$ID"
 
 wt_init "$REPO_ARG"
 

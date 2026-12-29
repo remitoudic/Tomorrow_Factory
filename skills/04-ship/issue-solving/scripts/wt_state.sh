@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_state.sh <issue-id> [--repo <path>]"
+check_id "$ID"
 wt_init "$REPO_ARG"
 
 NUM="$(issue_num "$ID")"

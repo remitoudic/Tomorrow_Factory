@@ -20,6 +20,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$ID" ] || die "usage: wt_down.sh <issue-id> [--purge] [--repo <path>]"
+check_id "$ID"
 
 wt_init "$REPO_ARG"
 

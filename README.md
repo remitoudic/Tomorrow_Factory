@@ -118,6 +118,7 @@ The rest of this page is technical. For the design in depth, see [`docs/ARCHITEC
    ```bash
    ./sync_skills.sh
    ```
+   If you already have your own link with the name of a factory skill, it stays and is reported as `CONFLICT`. Add `--replace-links` to switch such links to the factory.
 5. **Check the installation**, scan this repository for leaked secrets, and run the factory test suite:
    ```bash
    ./sync_skills.sh --check
@@ -134,7 +135,7 @@ To run the factory on a GitHub issue, use one of these skills in your coding age
 
 `sync_skills.sh` installs the skills from this repository into:
 
-- **Antigravity** (`~/.gemini/config/skills` & `~/.gemini/antigravity/skills`)
+- **Antigravity** (`~/.gemini/config/skills`)
 - **Gemini CLI** (`~/.gemini/skills`)
 - **Claude Code** (`~/.claude/skills`)
 - **Cursor** (`~/.cursor/skills`)

@@ -37,6 +37,7 @@ Coding agents expect skills in different root directories (`~/.gemini/config/ski
 - Resolves compatibility aliases from [`.sync-aliases`](../.sync-aliases) (`grill-me`, `prepare_todo`, `issue-implementing`, `clean_wt`).
 - Respects per-agent exclusions in [`.sync-ignore`](../.sync-ignore).
 - Generates thin OpenCode `/` command wrappers under `~/.config/opencode/commands/` from each skill's YAML frontmatter `description`.
+- Changes only links that point into `skills/` and commands that it generated. Your own links and commands with the same name stay and are reported as `CONFLICT`; `--replace-links` switches such links to the factory.
 - Preserves agent-internal state (`synced/`, `.trash/`, `.antigravity-install-manifest.json`).
 
 ---

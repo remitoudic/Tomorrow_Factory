@@ -70,6 +70,31 @@ wt_dir() {
   printf '%s/%s-%s' "$PARENT" "$FACTORY_WORKTREE_PREFIX" "$1"
 }
 
+# compose_project <id>: a Compose project name unique to this repository and worktree.
+compose_project() {
+  local sum
+  sum="$(printf '%s' "$MAIN" | cksum | cut -d ' ' -f 1)"
+  printf 'wt-%s-%s-%s' "$(basename "$MAIN")" "$sum" "$1" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g'
+}
+
+# fill_ports <text>: replace {APP_PORT} and {BACKEND_PORT}.
+fill_ports() {
+  printf '%s' "$1" | sed -e "s/{APP_PORT}/$APP_PORT/g" -e "s/{BACKEND_PORT}/$BACKEND_PORT/g"
+}
+
+# use_worktree_env <id>: load the worktree's saved addresses into this process, so
+# that commands see its own URLs and not the templates from factory.config.env.
+use_worktree_env() {
+  local env_file
+  env_file="$(state_dir "$1")/env"
+  if [ -f "$env_file" ]; then
+    . "$env_file"
+    export FACTORY_APP_URL="$BASE_URL" FACTORY_BACKEND_URL="$BACKEND_URL" FACTORY_HEALTH_URL="${HEALTH_URL:-}"
+  fi
+  COMPOSE_PROJECT_NAME="$(compose_project "$1")"
+  export COMPOSE_PROJECT_NAME
+}
+
 find_branch() {
   local repo="$1" id="$2" num br=""
   num="$(issue_num "$id")"

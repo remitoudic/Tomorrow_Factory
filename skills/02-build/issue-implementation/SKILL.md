@@ -36,7 +36,7 @@ The branch is `feat/<id>-<short-title>` (or `fix/<id>-<short-title>` for `type: 
   skills/04-ship/issue-solving/scripts/wt_up.sh <id> <short-title> [--prefix fix]
   source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
   ```
-  `wt_up.sh` provisions an isolated git worktree, creates/migrates an isolated database or runtime environment on free ports derived from `<id>`, and starts the stack.
+  `wt_up.sh` provisions an isolated git worktree, reserves free ports for it, starts the stack in its own Compose project, and prints `READY` once the app responds. A restart keeps the same ports.
 
 **Feature description in PR diff:** Ensure that the specification file `${FACTORY_SPEC_DIR:-docs/features}/<id>-<short-title>.md` is committed to this feature branch and included in the PR diff. If the specification file was drafted earlier, make sure any updates, implementation details, or resolved decisions are committed on the branch so it appears in `git diff origin/${FACTORY_DEFAULT_BRANCH:-main}`.
 
@@ -48,13 +48,13 @@ Change only what the description requires. Follow the repository's existing patt
 
 ## 4. Test
 
-The feature file's testing strategy is a test a person can follow in the running product. Follow those steps against the isolated worktree stack (`$FACTORY_APP_URL` / `$BASE_URL`, `$FACTORY_HEALTH_URL` / `$BACKEND_URL`), and stop it with `wt_down.sh <id>` when done.
+The feature file's testing strategy is a test a person can follow in the running product. Follow those steps against the isolated worktree stack (`$BASE_URL`, `$BACKEND_URL`), and stop it with `wt_down.sh <id>` when done.
 
 If that section has no steps a person can follow, stop and ask. Selectors, element ids, and an instruction to add a scenario are not manual steps.
 
 If the same section names a unit, integration, or end-to-end file, run that file as well. Never run tests against production.
 
-If the backend does not auto-reload in your stack, run `wt_up.sh <id> --restart` after changing backend/worker code (add `--reset-db` if a migration changed).
+If the backend does not auto-reload in your stack, run `wt_up.sh <id> --restart` after changing backend/worker code (use `--reset-db` instead if a migration changed; it deletes the worktree's data by running `FACTORY_DB_RESET_CMD`).
 
 Run lint, backend, and frontend checks safely against the worktree's isolated environment via `wt_test.sh <id>` (which dispatches `$FACTORY_LINT_CMD`, `$FACTORY_BACKEND_TEST_CMD`, and `$FACTORY_FRONTEND_TEST_CMD`).
 

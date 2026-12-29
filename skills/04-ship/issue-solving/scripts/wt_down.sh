@@ -26,6 +26,7 @@ wt_init "$REPO_ARG"
 WT="$(wt_dir "$ID")"
 SD="$(state_dir "$ID")"
 
+use_worktree_env "$ID"
 if [ -d "$WT" ]; then
   if [ -n "${FACTORY_STACK_DOWN_CMD:-}" ]; then
     (cd "$WT" && eval "$FACTORY_STACK_DOWN_CMD") || warn "stack down command returned non-zero"

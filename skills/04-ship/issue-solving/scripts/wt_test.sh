@@ -36,15 +36,16 @@ use_worktree_env "$ID"
 
 cd "$WT" || exit 1
 RAN=0 SKIPPED=""
-# run_check <name> <setting> <command>
+# run_check <name> <setting> <command>: a blank or comment-only command is not set.
 run_check() {
-  if [ -z "$3" ]; then
+  if ! printf '%s\n' "$3" | grep -qvE '^[[:space:]]*(#.*)?$'; then
     [ "$ALL" = 1 ] || die "$2 is not configured, so the $1 check cannot run"
     SKIPPED="${SKIPPED}${SKIPPED:+, }$1 ($2 is not set)"
     return 0
   fi
   say "Running $1: $3"
-  eval "$3"
+  # In a subshell, so that exit, cd, or set in one command cannot affect the next check.
+  (eval "$3")
   RAN=$((RAN + 1))
 }
 if [ "$RUN_LINT" = 1 ]; then run_check "lint" FACTORY_LINT_CMD "${FACTORY_LINT_CMD:-}"; fi

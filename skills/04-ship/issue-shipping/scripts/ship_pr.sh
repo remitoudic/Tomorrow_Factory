@@ -117,24 +117,43 @@ else
 fi
 
 # 6. CI checks & mergeability
-# Prints "<number of checks> <number of successful checks> <names of checks that are not green>".
-read_checks() {
-  gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | {n: (.name // .context), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | "\(length) \([.[] | select(.r == "SUCCESS")] | length) \([.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not) | .n] | join(", "))"' 2>/dev/null
-}
-# GitHub needs a moment to register checks after a push.
-CI_WAIT="${FACTORY_CI_WAIT_SECONDS:-30}"
-while :; do
-  read -r TOTAL PASSED BAD <<EOF
-$(read_checks)
+# Reads the checks and the workflow runs of the PR head, then sets CI_MSG and CI:
+# green, bad (unfinished or failed), or none (no usable result yet).
+read_ci() {
+  local checks runs total actions passed bad names run_bad run_names
+  CI=none
+  # Only GitHub Actions checks have a workflowName. Deployment previews and other
+  # commit statuses must be green too, but they do not count as CI.
+  checks="$(gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | {a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $bad | "\(length) \([.[] | select(.a)] | length) \([.[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))"' 2>/dev/null)"
+  # A workflow can be queued, or fail to start, without any visible check. Every
+  # unfinished run blocks. Of the finished runs of a workflow and event, the newest
+  # one counts, but a skipped run never replaces an older result.
+  runs="$(gh run list --commit "$HEAD_SHA" --limit 100 --json databaseId,workflowDatabaseId,workflowName,event,status,conclusion -q '[group_by([.workflowDatabaseId, .event])[] | (map(select(.status == "completed" and .conclusion != "skipped")) | max_by(.databaseId)) as $last | .[] | select(.status != "completed" or (.databaseId == $last.databaseId and (.conclusion | IN("success", "neutral") | not))) | (.workflowName // "?")] | "\(length) \(join(", "))"' 2>/dev/null)"
+  read -r total actions passed bad names <<EOF
+$checks
 EOF
-  [ "${TOTAL:-}" = 0 ] && [ "$CI_WAIT" -gt 0 ] || break
-  sleep 3; CI_WAIT=$((CI_WAIT - 3))
+  read -r run_bad run_names <<EOF
+$runs
+EOF
+  case "${total:-x}${actions:-x}${passed:-x}${bad:-x}" in *[!0-9]*) CI_MSG="could not read checks"; return ;; esac
+  case "${run_bad:-x}" in *[!0-9]*) CI_MSG="could not read workflow runs"; return ;; esac
+  if [ "$bad" -gt 0 ]; then CI=bad; CI_MSG="not green: $names"
+  elif [ "$run_bad" -gt 0 ]; then CI=bad; CI_MSG="workflow not finished or failed: $run_names"
+  elif [ "$actions" = 0 ]; then CI_MSG="no CI checks ran on this PR; create a CI workflow for pull requests first, then let it pass"
+  elif [ "$passed" = 0 ]; then CI_MSG="all $actions CI check(s) were skipped"
+  else CI=green; CI_MSG="CI checks green ($passed passed)"; fi
+}
+# Checks register one by one after a push, so watch for the whole waiting time and
+# stop early only for an unfinished or failed check.
+CI_WAIT="${FACTORY_CI_WAIT_SECONDS:-30}"
+case "$CI_WAIT" in ''|*[!0-9]*) die "FACTORY_CI_WAIT_SECONDS must be a number of seconds, not '$CI_WAIT'" ;; esac
+CI_DEADLINE=$((SECONDS + 10#$CI_WAIT))
+while :; do
+  read_ci
+  [ "$CI" != bad ] && [ "$SECONDS" -lt "$CI_DEADLINE" ] || break
+  sleep 3
 done
-if [ -z "${TOTAL:-}" ]; then gate CHECKS "could not read checks"
-elif [ "$TOTAL" = 0 ]; then gate CHECKS "no CI checks ran on this PR; create a CI workflow for pull requests first, then let it pass"
-elif [ -n "$BAD" ]; then gate CHECKS "not green: $BAD"
-elif [ "$PASSED" = 0 ]; then gate CHECKS "all $TOTAL CI check(s) were skipped"
-else ok "CI checks green ($PASSED passed)"; fi
+if [ "$CI" = green ]; then ok "$CI_MSG"; else gate CHECKS "$CI_MSG"; fi
 
 M="UNKNOWN"
 for _ in 1 2 3 4 5 6; do
@@ -158,6 +177,9 @@ fi
 if [ "$FAILED" = 1 ]; then say "NOT MERGED"; exit 1; fi
 if [ "$DRY" = 1 ]; then say "ALL GATES PASS (dry run, nothing merged)"; exit 0; fi
 
+# A check may have started or failed while the other gates ran.
+read_ci
+[ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
 gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
 RC=$?
 [ "$(field state)" = MERGED ] || { say "NOT MERGED (gh exit $RC)"; exit 1; }

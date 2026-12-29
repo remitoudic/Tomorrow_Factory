@@ -22,14 +22,14 @@ PATTERNS = [
     ("private-key", re.compile(r"BEGIN [A-Z0-9 ]*PRIVATE KEY")),
     ("github-token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}")),
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    # With hyphens or underscores, a known prefix or a digit is needed, so that ordinary
-    # hyphenated words are not reported.
+    # Without hyphens, or with a long part that has letters and digits. Ordinary hyphenated
+    # words do not have such a part. A key can follow an escaped line break.
     ("api-secret-sk", re.compile(
-        r"\bsk-(?:[A-Za-z0-9]{20,}"
-        r"|(?:ant|proj|svcacct|admin|or|live|test)-[A-Za-z0-9_-]{16,}"
-        r"|(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{32,})")),
+        r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))sk-(?:[A-Za-z0-9]{20,}"
+        r"|(?:[A-Za-z0-9_-]*-)?(?=[A-Za-z_]*[0-9])(?=[0-9_]*[A-Za-z])[A-Za-z0-9_]{16,})")),
+    ("stripe-key", re.compile(r"(?<![A-Za-z0-9])[rs]k_(?:live|test)_[A-Za-z0-9]{16,}")),
     ("google-api-key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}")),
-    ("slack-token", re.compile(r"\b(?:xox[a-z](?:\.xox[a-z])?|xapp)-[A-Za-z0-9-]{10,}")),
+    ("slack-token", re.compile(r"\b(?:xox[abcdeprs](?:\.xox[a-z])?|xapp)-(?=[A-Za-z-]*[0-9])[A-Za-z0-9-]{10,}")),
     ("slack-webhook", re.compile(r"hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}")),
     ("personal-email", re.compile(r"[A-Za-z0-9._%+-]+@(?:gmail\.com|yahoo\.[a-z.]+|outlook\.com|hotmail\.com|icloud\.com)\b", re.I)),
     ("eu-iban", re.compile(r"\b(?:DE|FR|NL|ES|IT|AT|CH|BE)[0-9]{2}[A-Z0-9]{11,26}\b")),

@@ -78,10 +78,13 @@ eq "fixed address with --worktree-only: only a warning" "$rc" 0
 FACTORY_STACK_UP_CMD="echo RAN" FACTORY_HEALTH_URL="http://localhost:8000/health?wt={BACKEND_PORT}" up 7
 ok "placeholder only in the path: fails" test "$rc" != 0
 has "placeholder only in the path: named" "$out" "FACTORY_HEALTH_URL has a fixed address"
-for cmd in "/usr/local/bin/docker compose down -v" "/usr/local/bin/docker --context x compose up" "/opt/docker-compose up -d"; do
+for cmd in "/usr/local/bin/docker compose down -v" "/usr/local/bin/docker --context x compose up" "/opt/docker-compose up -d" "cd x && A=1 sudo /usr/bin/docker compose up"; do
   FACTORY_STACK_UP_CMD="$cmd" up 7; ok "'$cmd': fails" test "$rc" != 0; has "'$cmd': refused" "$out" "calls Docker with a full path"
 done
 FACTORY_HEALTH_TIMEOUT_SECONDS=1 FACTORY_STACK_UP_CMD="ls infra/docker && echo; echo STARTED" up 7; hasnt "folder named docker: not refused" "$out" "full path"
+FACTORY_HEALTH_TIMEOUT_SECONDS=1 FACTORY_STACK_UP_CMD="echo compose --project-directory infra/docker --env-file .env up" up 7
+has "folder named docker before a flag: not refused" "$out" "compose --project-directory infra/docker --env-file .env up"
+hasnt "  and no message about a full path" "$out" "full path"
 FACTORY_HEALTH_URL="localhost:{BACKEND_PORT}/health" up 7 --worktree-only
 eq "health address without http://: backend has no path" "$(val 7 BACKEND_URL)" "localhost:$(val 7 BACKEND_PORT)"
 
@@ -147,6 +150,7 @@ services: {a: {image: x}}"
   FACTORY_STACK_UP_CMD='docker compose -p "$COMPOSE_PROJECT_NAME" down </dev/null' up 7
   has "no Compose file, own project: allowed" "$out" "RAN compose -p $(val 7 COMPOSE_PROJECT_NAME) down"
   FACTORY_STACK_UP_CMD='docker compose -p other down' up 7; hasnt "no Compose file, other project: refused" "$out" "RAN"
+  FACTORY_STACK_UP_CMD='docker compose -pother down' up 7; hasnt "no Compose file, other project as -pNAME: refused" "$out" "RAN"
 else
   echo "SKIP: real Compose cases, Docker Compose is not installed"
 fi

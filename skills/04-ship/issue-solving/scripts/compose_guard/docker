@@ -55,6 +55,8 @@ def project_name(flags):
             name = "".join(flags[i + 1:i + 2])
         elif flag.startswith("--project-name="):
             name = flag.split("=", 1)[1]
+        elif flag.startswith("-p"):
+            name = flag[2:].lstrip("=")
     return name
 
 

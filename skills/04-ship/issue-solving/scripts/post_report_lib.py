@@ -23,26 +23,65 @@ REF_RE = re.compile(
     re.IGNORECASE,
 )
 ASSET_MD_RE = re.compile(r'!\[([^\]]*)\]\((https://github\.com/user-attachments/assets/[^)]+)\)')
-# "- **Result:** Passed. ...", "Ergebnis: Nicht bestanden", or "| Result | Passed |".
-RESULT_RE = re.compile(r"^[\s>*+|-]*(?:Result|Ergebnis)\b[\s:*_|]*(.*)$", re.IGNORECASE)
-FAILED_RE = re.compile(r"^\W*(?:failed|fail|fails|not passed|did not pass|nicht bestanden|fehlgeschlagen)\b", re.IGNORECASE)
-PASSED_RE = re.compile(r"^\W*(?:passed|pass|passes|bestanden)\b", re.IGNORECASE)
-CELL_RE = re.compile(r"^\W*(?:(failed|fail|nicht bestanden|fehlgeschlagen)|(?:passed|pass|bestanden))\W*$", re.IGNORECASE)
+FAIL_WORDS = r"(?:failed|fails?|failure|not passed|did not pass|nicht bestanden|fehlgeschlagen|durchgefallen)\b"
+PASS_WORDS = r"(?:passed|pass|passes|bestanden)\b"
+FAILED_RE = re.compile(rf"^(?:\W*[\u274c\u2717\u2718]|\W*{FAIL_WORDS})", re.IGNORECASE)
+PASSED_RE = re.compile(rf"^(?:\W*{PASS_WORDS}|\W*[\u2705\u2713\u2714]\W*$)", re.IGNORECASE)
+# "- **Result:** Passed. ...", "1. **Step 2 result:** Failed", "#### Ergebnis: Nicht bestanden"
+RESULT_RE = re.compile(
+    r"^[\s>*+#_-]*(?:\d+[.)][\s*_]*)?(?:(?:step|schritt)\s*\d+\s*)?(?:Result|Ergebnis)\b[\s*_]*(:?)[\s*_]*(.*)$",
+    re.IGNORECASE)
+# A cell outside a result column: the verdict alone or before punctuation, unlike "Failed login shows a banner".
+CELL_RE = re.compile(rf"^\W*(?:({FAIL_WORDS})|{PASS_WORDS})\s*(?:[*_`]*\s*$|[^\w\s])", re.IGNORECASE)
+LABEL_RE = re.compile(r"^\W*(?:result|ergebnis|status|verdict)\W*$", re.IGNORECASE)
+
+
+def judge(words):
+    return "failed" if FAILED_RE.match(words) else "passed" if PASSED_RE.match(words) else "unclear"
+
+
+def table_verdicts(rows):
+    """Judge the result column, or the cell after a result label, and every other cell with a verdict."""
+    rows = [[c.strip() for c in row.strip().strip("|").split("|")] for row in rows]
+    columns = []
+    if len(rows) > 1 and all(re.fullmatch(r":?-+:?", c) for c in rows[1]):
+        columns = [i for i, c in enumerate(rows[0]) if LABEL_RE.match(c)]
+    for number, cells in enumerate(rows):
+        if number == 1 and columns:
+            continue
+        judged = [i for i in columns if number > 1 and i < len(cells)]
+        if not columns and len(cells) > 1 and LABEL_RE.match(cells[0]):
+            judged = [1]
+        for i, cell in enumerate(cells):
+            match = CELL_RE.match(cell)
+            if i in judged:
+                yield judge(cell)
+            elif match:
+                yield "failed" if match.group(1) else "passed"
+            elif re.fullmatch(r"\W*[\u274c\u2717\u2718]\W*", cell):
+                yield "failed"
 
 
 def verdict(text):
     """Only the first words of a result count: a passed step can mention a failure."""
-    found = set()
-    for line in text.splitlines():
+    found, table, waiting = set(), [], False
+    for line in text.splitlines() + [""]:
+        if line.lstrip().startswith("|"):
+            table.append(line)
+            continue
+        found.update(table_verdicts(table))
+        table = []
         result = RESULT_RE.match(line)
-        if result and result.group(1).strip():
-            words = result.group(1)
-            found.add("failed" if FAILED_RE.match(words) else "passed" if PASSED_RE.match(words) else "unclear")
-        elif line.lstrip().startswith("|"):
-            for cell in map(CELL_RE.match, line.split("|")):
-                if cell:
-                    found.add("failed" if cell.group(1) else "passed")
-        elif re.search(r"\bnot all steps passed\b", line, re.IGNORECASE):
+        if result:
+            words = judge(result.group(2))
+            waiting = not result.group(2).strip()
+            # Without a colon, "Ergebnis der ..." is an ordinary sentence.
+            if not waiting and (result.group(1) or words != "unclear"):
+                found.add(words)
+        elif waiting and line.strip():
+            found.add(judge(line))
+            waiting = False
+        if re.search(r"\bnot all steps passed\b", line, re.IGNORECASE):
             found.add("failed")
     return next((v for v in ("failed", "unclear", "passed") if v in found), "missing")
 

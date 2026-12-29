@@ -17,21 +17,32 @@ factory_die() {
 
 # factory_main_checkout <dir>: the real path of the main checkout that <dir> belongs
 # to. <dir> can be the checkout, a subfolder, one of its worktrees, or a symlink.
+# Fails outside git, and when git does not know where the main checkout is.
 factory_main_checkout() {
-  local dir="$1" common
+  local dir="$1" git_dir common top
   common="$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null)" || return 1
   common="$(cd "$dir" && cd "$common" && pwd -P)" || return 1
+  git_dir="$(cd "$dir" && cd "$(git rev-parse --git-dir)" && pwd -P)" || return 1
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)"
+  # Already in the main checkout, or in a worktree of a bare repository, which has none.
+  if [ -n "$top" ] && { [ "$git_dir" = "$common" ] || [ "$(git --git-dir="$common" config --bool core.bare)" = true ]; }; then
+    printf '%s\n' "$top"
+    return 0
+  fi
+  # A submodule keeps its git data elsewhere and records its folder.
+  top="$(git --git-dir="$common" config core.worktree)" && { (cd "$common" && cd "$top" && pwd -P); return; }
   case "$common" in
     */.git) printf '%s\n' "${common%/.git}" ;;
-    # Submodules and separate git folders: git keeps its data somewhere else.
-    *) common="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" && (cd "$common" && pwd -P) ;;
+    *) return 1 ;;
   esac
 }
 
 factory_resolve_main_repo() {
   local dir="${FACTORY_MAIN_REPO:-}"
   { [ -n "$dir" ] && [ -d "$dir" ]; } || dir="."
-  factory_main_checkout "$dir" || (cd "$dir" && pwd -P)
+  factory_main_checkout "$dir" && return 0
+  ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || factory_die "cannot find the main checkout of $dir; pass it with --repo"
+  (cd "$dir" && pwd -P)
 }
 
 # factory_load_env [<repo>]: an explicit <repo> always wins over an inherited
@@ -40,15 +51,18 @@ factory_load_env() {
   local repo_dir="${1:-}"
   local cfg_file=""
 
+  # These would redirect cd and git to another folder or repository.
+  unset CDPATH GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+
   if [ -n "$repo_dir" ]; then
     [ -d "$repo_dir" ] || factory_die "repo directory not found: $repo_dir"
-    repo_dir="$(factory_main_checkout "$repo_dir")" || factory_die "not inside a git repository: $1"
+    repo_dir="$(factory_main_checkout "$repo_dir")" || factory_die "not inside a git repository, or its main checkout is unknown: $1"
     if [ -n "${FACTORY_CONFIG_FILE:-}" ]; then
       factory_warn "ignoring FACTORY_CONFIG_FILE, because --repo uses the settings in $repo_dir"
       unset FACTORY_CONFIG_FILE
     fi
   else
-    repo_dir="$(factory_resolve_main_repo)"
+    repo_dir="$(factory_resolve_main_repo)" || exit 1
   fi
   export FACTORY_MAIN_REPO="$repo_dir"
 

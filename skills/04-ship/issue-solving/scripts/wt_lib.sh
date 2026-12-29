@@ -24,15 +24,29 @@ else
   say() { printf '%s\n' "$*"; }
   warn() { printf 'WARN: %s\n' "$*" >&2; }
   die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+  # The main checkout of <dir>, like factory_main_checkout in factory_env.sh.
+  main_checkout() {
+    local top common
+    top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || return 1
+    common="$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || return 1
+    # Worktrees and submodules have a .git file instead of a folder.
+    [ -f "$top/.git" ] && [ "$(git --git-dir="$common" config --bool core.bare)" != true ] && top="${common%/.git}"
+    [ -e "$top/.git" ] || top="$(git -C "$1" rev-parse --show-toplevel)"
+    printf '%s\n' "$top"
+  }
   load_env() {
     local r="${1:-}"
+    unset CDPATH GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
     if [ -n "$r" ]; then
       [ -d "$r" ] || die "repo directory not found: $r"
     else
       r="${FACTORY_MAIN_REPO:-.}"
     fi
-    r="$(cd "$r" && d="$(git rev-parse --git-common-dir 2>/dev/null)" && cd "$d" && p="$(pwd -P)" && printf '%s' "${p%/.git}")" || die "not inside a git repository: ${1:-$PWD}"
+    r="$(main_checkout "$r")" || die "not inside a git repository: ${1:-$PWD}"
     export FACTORY_MAIN_REPO="$r"
+    if [ -n "${FACTORY_ENV_REPO:-}" ] && [ "$FACTORY_ENV_REPO" != "$r" ]; then
+      unset FACTORY_ENV_REPO FACTORY_DEFAULT_BRANCH FACTORY_SPEC_DIR
+    fi
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"

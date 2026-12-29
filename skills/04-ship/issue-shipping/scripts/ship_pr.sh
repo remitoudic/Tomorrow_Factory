@@ -68,8 +68,8 @@ HEAD_SHA="$(field headRefOid)"
 [ -n "$URL" ] && [ -n "$HEAD_SHA" ] || die "could not read PR #$PR"
 say "Gates for $URL ($BR @ $(printf '%.8s' "$HEAD_SHA"))"
 
-# 1. Deliverables exist
-STATE="$("$SK/wt_state.sh" "$ID" --repo "$MAIN" 2>&1)"
+# 1. Deliverables exist. The scripts called here use the exported FACTORY_MAIN_REPO.
+STATE="$("$SK/wt_state.sh" "$ID" 2>&1)"
 NEXT="$(printf '%s\n' "$STATE" | sed -n 's/^NEXT=//p' | tail -n 1)"
 if [ "$NEXT" = "done" ]; then ok "spec, report, and issue comment exist"; else gate STATE "wt_state.sh says NEXT=${NEXT:-?}"; fi
 
@@ -109,7 +109,7 @@ else
 fi
 
 # 5. Preflight
-if PRE="$("$SK/wt_preflight.sh" "$ID" --pr "$PR" --repo "$MAIN" 2>&1)" && printf '%s\n' "$PRE" | grep -q 'PREFLIGHT OK'; then
+if PRE="$("$SK/wt_preflight.sh" "$ID" --pr "$PR" 2>&1)" && printf '%s\n' "$PRE" | grep -q 'PREFLIGHT OK'; then
   ok "preflight"
 else
   gate PREFLIGHT "see details below"

@@ -6,8 +6,9 @@
 #
 # Defaults to --dry-run unless --apply is passed.
 # Fail-closed: never removes the main checkout, open PRs, unmerged branches,
-# commits added after a merge, worktrees without commits (unless their ID is
-# passed), or worktrees holding uncommitted product changes.
+# commits added after a merge, PRs merged into another branch, worktrees without
+# commits (unless their ID is passed), or worktrees holding uncommitted product
+# changes. Exits 1 when a planned removal was stopped.
 # Compatible with macOS bash 3.2.
 set -euo pipefail
 
@@ -53,7 +54,7 @@ while [ $# -gt 0 ]; do
       REPO_ARG="$1"
       ;;
     -h|--help)
-      sed -n '2,11p' "$0"
+      sed -n '2,12p' "$0"
       exit 0
       ;;
     -*) factory_die "unknown flag: $1" ;;
@@ -101,6 +102,7 @@ EOF
 is_artefact_path() {
   local p="$1"
   case "$p" in
+    */) return 1 ;; # git lists a nested repository this way, and it can hold commits
     tests/e2e/test-results/*|tests/e2e/test-results) return 0 ;;
     tests/e2e/playwright-report/*|tests/e2e/playwright-report) return 0 ;;
     playwright-report/*|playwright-report) return 0 ;;
@@ -111,51 +113,61 @@ is_artefact_path() {
   return 1
 }
 
+# Prints clean, artefacts, or dirty. Only untracked files can be artefacts: a
+# change to a tracked file is always work.
 worktree_dirty_kind() {
   local wt="$1" line path kind="clean"
+  # Git does not report another repository inside an ignored folder.
+  if [ -n "$(cd "$wt" 2>/dev/null && find . -name node_modules -prune -o -name .git ! -path ./.git -print 2>/dev/null)" ]; then
+    printf 'dirty'
+    return 0
+  fi
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     path="${line#???}"
-    path="${path# }"
-    case "$path" in
-      *" -> "*) path="${path##* -> }" ;;
-    esac
-    if is_artefact_path "$path"; then
+    # git quotes paths that contain spaces.
+    path="${path#\"}"
+    path="${path%\"}"
+    if [ "${line%"${line#??}"}" = "??" ] && is_artefact_path "$path"; then
       [ "$kind" = "clean" ] && kind="artefacts"
     else
       printf 'dirty'
       return 0
     fi
   done <<EOF
-$(git -C "$wt" status --porcelain 2>/dev/null || echo '?? unknown')
+$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null || echo '?? unknown')
 EOF
   printf '%s' "$kind"
 }
 
+# pr_state_for_branch <repo> <branch> <local head>: prints state, number, url, and
+# head commit. A PR merged into another branch than the default one is ignored.
 pr_state_for_branch() {
-  local repo_dir="$1" br="$2" json
+  local repo_dir="$1" br="$2" head="$3" json
   if ! command -v gh >/dev/null 2>&1; then
     printf 'NONE\t\t\t'
     return 0
   fi
   json="$(cd "$repo_dir" && gh pr list --head "$br" --state all --limit 20 \
-    --json number,state,url,headRefOid 2>/dev/null || true)"
+    --json number,state,url,headRefOid,baseRefName 2>/dev/null || true)"
   [ -n "$json" ] || { printf 'NONE\t\t\t'; return 0; }
   printf '%s' "$json" | /usr/bin/python3 -c '
 import json, sys
+base, head = sys.argv[1:3]
 try:
     rows = json.load(sys.stdin)
 except Exception:
     print("NONE\t\t\t")
     raise SystemExit(0)
-if not rows:
+open_rows = [r for r in rows if r.get("state") == "OPEN"]
+merged = [r for r in rows if r.get("state") == "MERGED" and r.get("baseRefName") == base]
+merged.sort(key=lambda r: r.get("headRefOid") != head)
+if not open_rows and not merged:
     print("NONE\t\t\t")
     raise SystemExit(0)
-open_rows = [r for r in rows if r.get("state") == "OPEN"]
-merged = [r for r in rows if r.get("state") == "MERGED"]
-pick = (open_rows or merged or rows)[0]
+pick = (open_rows or merged)[0]
 print("%s\t%s\t%s\t%s" % (pick.get("state") or "NONE", pick.get("number") or "", pick.get("url") or "", pick.get("headRefOid") or ""))
-'
+' "$FACTORY_DEFAULT_BRANCH" "$head"
 }
 
 # True when every commit of <head> is part of the merged PR or the merge target.
@@ -175,6 +187,16 @@ merged_pr_contains() {
 # has no commits of its own. A fast-forwarded branch looks the same and is kept.
 has_no_own_commits() {
   git -C "$MAIN_DIR" rev-list --first-parent "$MERGE_TARGET" 2>/dev/null | grep -x "$1" >/dev/null
+}
+
+# git_refuses <wt>: print why git would not remove this worktree. Checked before
+# the stack is stopped, so that a kept worktree keeps running.
+git_refuses() {
+  if [ -f "$(git -C "$1" rev-parse --absolute-git-dir)/locked" ]; then
+    printf 'the worktree is locked'
+  elif git -C "$1" ls-files -s | grep '^160000 ' >/dev/null; then
+    printf 'it contains git submodules, remove it by hand'
+  fi
 }
 
 compose_working_dir() {
@@ -213,7 +235,7 @@ classify_worktree() {
   br="$(git -C "$wt" branch --show-current 2>/dev/null || true)"
   head="$(git -C "$wt" rev-parse HEAD 2>/dev/null || true)"
   dirty="$(worktree_dirty_kind "$wt")"
-  pr_line="$(pr_state_for_branch "$MAIN_DIR" "$br")"
+  pr_line="$(pr_state_for_branch "$MAIN_DIR" "$br" "$head")"
   pr_state="${pr_line%%$'\t'*}"
   pr_num="$(printf '%s' "$pr_line" | awk -F'\t' '{print $2}')"
   pr_url="$(printf '%s' "$pr_line" | awk -F'\t' '{print $3}')"
@@ -224,17 +246,19 @@ classify_worktree() {
     reason="detached HEAD"
   elif [ "$pr_state" = "OPEN" ]; then
     reason="PR #$pr_num still open"
+  elif [ -z "$ONLY_IDS" ] && has_no_own_commits "$head"; then
+    # Also when a merged PR has this branch name: it can be an older one.
+    reason="no commits yet (pass its ID to remove it)"
   elif [ "$pr_state" = "MERGED" ]; then
     merged_pr_contains "$head" "$pr_head" "$pr_num" || reason="commits after merge of PR #$pr_num"
   elif ! git -C "$MAIN_DIR" merge-base --is-ancestor "$head" "$MERGE_TARGET" 2>/dev/null; then
     reason="not merged into $MERGE_TARGET"
-  elif [ -z "$ONLY_IDS" ] && has_no_own_commits "$head"; then
-    reason="no commits yet (pass its ID to remove it)"
   fi
 
   if [ -z "$reason" ] && [ "$dirty" = "dirty" ]; then
     reason="uncommitted product changes"
   fi
+  [ -n "$reason" ] || reason="$(git_refuses "$wt")"
 
   if [ -n "$reason" ]; then
     KEEP_LINES="${KEEP_LINES}${KEEP_LINES:+$'\n'}KEEP $wt ($br): $reason"
@@ -242,7 +266,7 @@ classify_worktree() {
   fi
 
   REMOVE_WTS="${REMOVE_WTS}${REMOVE_WTS:+$'\n'}$wt"
-  REMOVE_META="${REMOVE_META}${REMOVE_META:+$'\n'}$wt|$id|$br|$dirty|$pr_num|$pr_url"
+  REMOVE_META="${REMOVE_META}${REMOVE_META:+$'\n'}$wt|$id|$br|$dirty|$pr_num|$pr_url|$head"
   if [ -n "$COMPOSE_DIR" ] && [ "$COMPOSE_DIR" = "$wt" ]; then
     REBUILD_STACK=1
   fi
@@ -271,7 +295,7 @@ EOF
 if [ -z "$REMOVE_WTS" ]; then
   factory_say "  no merged worktrees to remove"
 else
-  while IFS='|' read -r wt id br dirty pr_num pr_url; do
+  while IFS='|' read -r wt id br dirty pr_num pr_url head; do
     [ -n "$wt" ] || continue
     extra=""
     [ "$dirty" = "artefacts" ] && extra=" (force: leftover test artefacts)"
@@ -314,27 +338,44 @@ if [ "$APPLY" != 1 ]; then
   exit 0
 fi
 
-if [ "$REBUILD_STACK" = 1 ]; then
-  if [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
-    (cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD")
+# True when nothing was edited or committed in <wt> since it was classified.
+unchanged_since_check() {
+  [ "$(git -C "$1" rev-parse HEAD 2>/dev/null)" = "$2" ] && [ "$(worktree_dirty_kind "$1")" != "dirty" ]
+}
+STOPPED=0
+# stop_removal <wt> <id> <reason>: keep the worktree, its branch, and its state.
+stop_removal() {
+  factory_warn "KEEP $1: $3"
+  LIVE_IDS="${LIVE_IDS}${LIVE_IDS:+$'\n'}$2"
+  STOPPED=1
+}
+
+# Commands in this loop get </dev/null, otherwise they could swallow the list it reads.
+while IFS='|' read -r wt id br dirty pr_num pr_url head; do
+  [ -n "$wt" ] || continue
+  unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed after the check"; continue; }
+  if [ "$wt" = "$COMPOSE_DIR" ] && [ -n "${FACTORY_STACK_UP_CMD:-}" ]; then
+    # Without the variables of a worktree env file that this shell may have sourced.
+    (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd "$MAIN_DIR" && eval "$FACTORY_STACK_UP_CMD") </dev/null
     factory_say "rebuilt shared stack from $MAIN_DIR"
   fi
-fi
-
-while IFS='|' read -r wt id br dirty pr_num pr_url; do
-  [ -n "$wt" ] || continue
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
-    "${FACTORY_WT_DOWN_SCRIPT}" "$id" --purge || true
+    # No --purge: the state folder is deleted below, once the worktree is really gone.
+    "${FACTORY_WT_DOWN_SCRIPT}" "$id" </dev/null || { stop_removal "$wt" "$id" "its stack could not be stopped"; continue; }
   fi
-  if [ "$dirty" = "artefacts" ]; then
-    git -C "$MAIN_DIR" worktree remove --force "$wt"
-  else
-    git -C "$MAIN_DIR" worktree remove "$wt" || git -C "$MAIN_DIR" worktree remove --force "$wt"
+  # The stop script can take a while and can write files, so look again.
+  unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed while its stack was being stopped"; continue; }
+  force=""
+  [ "$(worktree_dirty_kind "$wt")" = "artefacts" ] && force="--force"
+  if ! git -C "$MAIN_DIR" worktree remove $force "$wt"; then
+    stop_removal "$wt" "$id" "git refused to remove it"
+    continue
   fi
   factory_say "removed worktree $wt"
 
   if [ -n "$br" ] && [ "$br" != "$FACTORY_DEFAULT_BRANCH" ]; then
-    if git -C "$MAIN_DIR" branch -D "$br" >/dev/null 2>&1; then
+    if [ "$(git -C "$MAIN_DIR" rev-parse -q --verify "refs/heads/$br")" = "$head" ] \
+      && git -C "$MAIN_DIR" branch -D "$br" >/dev/null 2>&1; then
       factory_say "deleted local branch $br"
     fi
   fi
@@ -357,4 +398,5 @@ fi
 git -C "$MAIN_DIR" worktree prune
 factory_say "--- remaining worktrees ---"
 git -C "$MAIN_DIR" worktree list
+[ "$STOPPED" = 0 ] || factory_die "some worktrees were kept, see the warnings above"
 factory_say "DONE"

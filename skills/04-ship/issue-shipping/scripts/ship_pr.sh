@@ -11,6 +11,8 @@
 # Compatible with macOS bash 3.2.
 set -uo pipefail
 
+# An exported CDPATH would send cd to another folder.
+unset CDPATH
 SHIP_DIR="$(cd "$(dirname "$0")" && pwd)"
 SK=""
 for candidate in \

@@ -8,6 +8,8 @@
 # uncommitted changes. Compatible with macOS bash 3.2.
 set -euo pipefail
 
+# An exported CDPATH would send cd to another folder.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_ENV_SH=""
 for candidate in \
@@ -31,7 +33,11 @@ else
     common="$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || return 1
     # Worktrees and submodules have a .git file instead of a folder.
     [ -f "$top/.git" ] && [ "$(git --git-dir="$common" config --bool core.bare)" != true ] && top="${common%/.git}"
-    [ -e "$top/.git" ] || top="$(git -C "$1" rev-parse --show-toplevel)"
+    # A submodule keeps its git data elsewhere and records its folder.
+    if [ ! -e "$top/.git" ]; then
+      top="$(git --git-dir="$common" config core.worktree)" && top="$(cd "$common" && cd "$top" && pwd -P)" \
+        || top="$(git -C "$1" rev-parse --show-toplevel)"
+    fi
     printf '%s\n' "$top"
   }
   factory_load_env() {

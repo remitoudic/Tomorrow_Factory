@@ -27,6 +27,15 @@ has "wt_preflight: finds B's worktree" "$("$SK/wt_preflight.sh" 1 --repo "$B" 2>
 has "wt_down: succeeds for B" "$("$SK/wt_down.sh" 1 --repo "$B")" "DOWN 1"
 has "clean_wt: uses B" "$("$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh" --repo "$B")" "repo: $B "
 
+# A worktree that was created next to a symlink of the checkout.
+mkdir "$TMP/links"; ln -s "$B" "$TMP/links/app"; git -C "$B" worktree add -q -b feat/5-demo "$TMP/links/wt-5" develop
+STATE="$XDG_CACHE_HOME/code-factory-wt"; mkdir -p "$STATE/5" "$STATE/55"
+has "worktree elsewhere: found" "$("$SK/wt_test.sh" 5 --lint --repo "$TMP/links/app")" "$TMP/links/wt-5"
+has "worktree elsewhere: wt_up reuses it" "$("$SK/wt_up.sh" 5 --worktree-only --repo "$B")" "reusing worktree $TMP/links/wt-5"
+out="$("$ROOT/skills/02-build/clean-wt/scripts/clean_wt.sh" --apply --repo "$TMP/links/app")"
+ok "worktree elsewhere: clean_wt keeps its state" test -d "$STATE/5"
+ok "no worktree: clean_wt removes the old state" test ! -e "$STATE/55"
+
 SHIP="$ROOT/skills/04-ship/issue-shipping/scripts/ship_pr.sh"
 git -C "$A" branch feat/1-in-a
 printf '#!/bin/bash\necho "$PWD $*" >> "%s/gh.log"\n' "$TMP" > "$TMP/bin/gh"
@@ -73,6 +82,7 @@ has "ship_pr --repo <worktree>: base branch gate works" "$("$SHIP" 9 --repo "$TM
 # Variables that redirect cd and git.
 eq "exported CDPATH: same settings" "$(CDPATH="$A" settings "$B")" "$want"
 eq "exported CDPATH with a dot: same settings" "$(CDPATH=".:$A" settings "$B")" "$want"
+has "exported CDPATH, script called with a relative path: finds factory_env.sh" "$(cd "$ROOT" && CDPATH=. bash skills/02-build/clean-wt/scripts/clean_wt.sh --repo "$B")" "base=develop"
 eq "exported GIT_DIR: same settings" "$(GIT_DIR="$A/.git" GIT_WORK_TREE="$A" settings "$B")" "$want"
 
 # Less common git layouts, each with its own settings in the checkout.
@@ -101,8 +111,9 @@ hasnt "ship_pr with FACTORY_CONFIG_FILE: no script ignores it" "$out" "ignoring 
 mkdir "$TMP/alone"; cp -R "$ROOT/skills" "$TMP/alone/"
 (SK="$TMP/alone/skills/04-ship/issue-solving/scripts"; for path in "$B" "$TMP/link/wt-9" "$B/sub/dir"; do CDPATH="$A" GIT_DIR="$A/.git" settings "$path"; done) > "$TMP/fallback"
 eq "without factory_env.sh: one main checkout" "$(cut -d ' ' -f 1 "$TMP/fallback" | sort -u)" "$B"
-(SK="$TMP/alone/skills/04-ship/issue-solving/scripts"; settings "$SM"; settings "$TMP/sep"; settings "$TMP/bare/dev") > "$TMP/fallback"
+(SK="$TMP/alone/skills/04-ship/issue-solving/scripts"; settings "$SM"; settings "$TMP/super/sm-wt"; settings "$TMP/sep"; settings "$TMP/bare/dev") > "$TMP/fallback"
 eq "without factory_env.sh: other git layouts" "$(cut -d ' ' -f 1 "$TMP/fallback")" "$SM
+$SM
 $TMP/sep
 $TMP/bare/dev"
 out="$(FACTORY_ENV_REPO="$A" FACTORY_DEFAULT_BRANCH=other "$TMP/alone/skills/02-build/clean-wt/scripts/clean_wt.sh" --repo "$B")"

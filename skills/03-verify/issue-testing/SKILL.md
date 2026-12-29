@@ -13,7 +13,7 @@ description: >-
 
 Run the **Manual testing** steps from `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md` against the issue worktree's isolated stack started via `skills/04-ship/issue-solving/scripts/wt_up.sh <id>`.
 
-Source the worktree environment file (`source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"`) before running scripts so `BASE_URL` / `FACTORY_APP_URL`, `BACKEND_URL` / `FACTORY_HEALTH_URL`, and `WT_LOG_DIR` are populated. Never run manual test mutations against production.
+Source the worktree environment file (`source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"`) before running scripts so `BASE_URL`, `BACKEND_URL`, and `WT_LOG_DIR` are populated. Never run manual test mutations against production.
 
 ## 1. Read the Manual Steps
 
@@ -31,7 +31,7 @@ Adapt `scripts/ui_checks.template.mjs` in a scratch location for your target app
 node <scratchpad>/ui_checks.mjs <id>
 ```
 
-- Uses `FACTORY_APP_URL` / `BASE_URL` as the target URL and `FACTORY_TEST_USER_EMAIL` / `FACTORY_TEST_USER_PASSWORD` from `factory.config.env` for ephemeral QA logins.
+- Uses `BASE_URL` as the target URL and `FACTORY_TEST_USER_EMAIL` / `FACTORY_TEST_USER_PASSWORD` from `factory.config.env` for ephemeral QA logins.
 - Saves `stepN.png` into `docs/testing/issue_<id>_manual_checks/` and writes `$WT_LOG_DIR/pages.json` (untracked).
 - Keep only `report.md`, `issue-<id>.pdf`, and `step*.png` inside `docs/testing/issue_<id>_manual_checks/`.
 

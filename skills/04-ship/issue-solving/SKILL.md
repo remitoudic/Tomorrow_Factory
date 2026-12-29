@@ -54,6 +54,8 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
 
 - `--worktree-only`: creates/reuses the worktree and symlinks `node_modules` if present without starting services.
 - `--restart`: restarts the worktree stack after backend/worker edits.
+- `--reset-db`: runs `FACTORY_DB_RESET_CMD`, which deletes the worktree's data, and starts the stack again.
+- Ports are reserved per worktree and kept across restarts. Always use `$BASE_URL` and `$BACKEND_URL` from the `env` file, never a fixed address.
 - `$SK/scripts/wt_down.sh <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
 
 ## Phase 1: Description (`/issue-description`)
@@ -86,7 +88,7 @@ source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<
 
 ## Phase 3: Visual Testing & Reporting (`/issue-testing`)
 
-1. Prepare and run `#### Manual testing` steps against `$BASE_URL` / `$FACTORY_APP_URL` (using `skills/03-verify/issue-testing/scripts/ui_checks.template.mjs`), saving screenshots in `docs/testing/issue_<id>_manual_checks/` and `pages.json` in `$WT_LOG_DIR`.
+1. Prepare and run `#### Manual testing` steps against `$BASE_URL` (using `skills/03-verify/issue-testing/scripts/ui_checks.template.mjs`), saving screenshots in `docs/testing/issue_<id>_manual_checks/` and `pages.json` in `$WT_LOG_DIR`.
 2. Judge each screenshot, fill in `Passed.` / `Failed.` notes in `$WT_LOG_DIR/pages.json`, and build the PDF + `report.md`:
    ```bash
    python3 skills/03-verify/issue-testing/scripts/build_pdf.py \

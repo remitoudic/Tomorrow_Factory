@@ -33,7 +33,7 @@ wt_init "$REPO_ARG"
 WT="$(wt_dir "$ID")"
 [ -d "$WT" ] || die "worktree not found: $WT"
 SD="$(state_dir "$ID")"
-[ -f "$SD/env" ] && . "$SD/env"
+use_worktree_env "$ID"
 
 cd "$WT"
 RAN=0 SKIPPED=""

@@ -30,7 +30,7 @@ WT="$(wt_dir "$ID")"
 [ -d "$WT" ] || die "worktree not found: $WT"
 SD="$(state_dir "$ID")"
 mkdir -p "$SD/e2e"
-[ -f "$SD/env" ] && . "$SD/env"
+use_worktree_env "$ID"
 
 JSON_OUT="$SD/e2e/results.json"
 E2E_CMD="${FACTORY_E2E_CMD:-npx playwright test --reporter=line,json}"

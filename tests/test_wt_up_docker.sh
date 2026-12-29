@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Two real Compose stacks side by side. Needs Docker; CI always runs it.
+export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
+. "$(dirname "$0")/lib.sh"
+if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+  [ -z "${CI:-}" ] || fail "Docker is required in CI"
+  echo "SKIP: Docker is not available"; finish
+fi
+new_repo "$TMP/a"; cd "$TMP/a/app"
+# The fixed project name is deliberate: worktrees must not share it.
+cat > compose.yml <<'YML'
+name: shared-name
+services:
+  app:
+    image: python:3.12-slim
+    init: true
+    command: sh -c "mkdir -p /www && echo app > /www/index.html && exec python -m http.server 80 -d /www"
+    ports: ["${APP_PORT:-3000}:80"]
+  api:
+    image: python:3.12-slim
+    init: true
+    command: sh -c "echo ok > /data/health && exec python -m http.server 80 -d /data"
+    ports: ["${BACKEND_PORT:-8000}:80"]
+    volumes: ["data:/data"]
+volumes:
+  data:
+YML
+git add -A; git commit -qm compose; git push -q origin main
+# Use the commands from the example configuration.
+grep -E '^FACTORY_(STACK|DB|APP|BACKEND|HEALTH)_' "$ROOT/factory.config.example.env" | grep -v TEST > factory.config.env
+export FACTORY_PORT_START=24000
+trap '"$SK/wt_down.sh" 1 >/dev/null 2>&1; "$SK/wt_down.sh" 2 >/dev/null 2>&1; rm -rf "$TMP"' EXIT
+STATE="$XDG_CACHE_HOME/code-factory-wt"
+url() { ( . "$STATE/$1/env"; eval "printf '%s' \"\$$2\"" ); }
+get() { curl -fsS --max-time 5 "$1" 2>/dev/null; }
+
+docker image inspect python:3.12-slim >/dev/null 2>&1 || docker pull -q python:3.12-slim >/dev/null
+"$SK/wt_up.sh" 1 demo > "$TMP/up1" 2>&1 & p1=$!
+"$SK/wt_up.sh" 2 demo > "$TMP/up2" 2>&1 & p2=$!
+wait "$p1"; r1=$?; wait "$p2"; r2=$?
+[ "$r1$r2" = 00 ] && pass "both stacks start in parallel" || { fail "both stacks start in parallel" "$(tail -5 "$TMP/up1" "$TMP/up2")"; finish; }
+eq "app 1 responds" "$(get "$(url 1 BASE_URL)")" app
+eq "app 2 responds" "$(get "$(url 2 BASE_URL)")" app
+
+in_api() { ( . "$STATE/$1/env"; . "$SK/wt_lib.sh"; wt_init "$TMP/a/app"; use_worktree_env "$1"; cd "$TMP/a/wt-$1" && docker compose exec -T api sh -c "$2" ); }
+in_api 2 "echo kept > /data/note"
+"$SK/wt_down.sh" 1 >/dev/null 2>&1
+eq "stopping 1: it no longer responds" "$(get "$(url 1 BASE_URL)")" ""
+eq "stopping 1: app 2 still responds" "$(get "$(url 2 BASE_URL)")" app
+eq "stopping 1: data of 2 is kept" "$(get "$(url 2 BACKEND_URL)/note")" kept
+
+before="$(url 2 BASE_URL)"
+"$SK/wt_up.sh" 2 --restart >"$TMP/restart" 2>&1; eq "--restart succeeds" "$?" 0
+eq "--restart keeps the address" "$(url 2 BASE_URL)" "$before"
+eq "--restart keeps the data" "$(get "$(url 2 BACKEND_URL)/note")" kept
+"$SK/wt_up.sh" 2 --reset-db >"$TMP/reset" 2>&1; eq "--reset-db succeeds" "$?" 0
+eq "--reset-db deletes the data" "$(get "$(url 2 BACKEND_URL)/note")" ""
+finish

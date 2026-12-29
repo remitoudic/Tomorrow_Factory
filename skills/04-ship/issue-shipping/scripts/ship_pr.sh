@@ -125,9 +125,10 @@ read_ci() {
   # Only GitHub Actions checks have a workflowName. Deployment previews and other
   # commit statuses must be green too, but they do not count as CI.
   checks="$(gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | {a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $bad | "\(length) \([.[] | select(.a)] | length) \([.[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))"' 2>/dev/null)"
-  # A workflow can be queued, or fail to start, without any visible check. Reruns
-  # keep their run, so only the newest run per workflow and event counts.
-  runs="$(gh run list --commit "$HEAD_SHA" --limit 100 --json databaseId,workflowDatabaseId,workflowName,event,status,conclusion -q '[group_by([.workflowDatabaseId, .event])[] | max_by(.databaseId) | select(.status != "completed" or (.conclusion | IN("success", "neutral", "skipped") | not)) | (.workflowName // "?")] | "\(length) \(join(", "))"' 2>/dev/null)"
+  # A workflow can be queued, or fail to start, without any visible check. Every
+  # unfinished run blocks. Of the finished runs of a workflow and event, the newest
+  # one counts, but a skipped run never replaces an older result.
+  runs="$(gh run list --commit "$HEAD_SHA" --limit 100 --json databaseId,workflowDatabaseId,workflowName,event,status,conclusion -q '[group_by([.workflowDatabaseId, .event])[] | (map(select(.status == "completed" and .conclusion != "skipped")) | max_by(.databaseId)) as $last | .[] | select(.status != "completed" or (.databaseId == $last.databaseId and (.conclusion | IN("success", "neutral") | not))) | (.workflowName // "?")] | "\(length) \(join(", "))"' 2>/dev/null)"
   read -r total actions passed bad names <<EOF
 $checks
 EOF
@@ -146,7 +147,7 @@ EOF
 # stop early only for an unfinished or failed check.
 CI_WAIT="${FACTORY_CI_WAIT_SECONDS:-30}"
 case "$CI_WAIT" in ''|*[!0-9]*) die "FACTORY_CI_WAIT_SECONDS must be a number of seconds, not '$CI_WAIT'" ;; esac
-CI_DEADLINE=$((SECONDS + CI_WAIT))
+CI_DEADLINE=$((SECONDS + 10#$CI_WAIT))
 while :; do
   read_ci
   [ "$CI" != bad ] && [ "$SECONDS" -lt "$CI_DEADLINE" ] || break

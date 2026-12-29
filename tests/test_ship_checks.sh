@@ -36,6 +36,14 @@ runs() { echo "$1" > "$TMP/gh/run-list.json"; checks "[$(run lint SUCCESS)]"; }
 runs "[$(wfrun 1 queued "")]"; has "queued workflow without a check: blocked and named" "$out" "FAIL  CHECKS: workflow not finished or failed: Tests"
 runs "[$(wfrun 1 completed startup_failure)]"; has "workflow that could not start: blocked" "$out" "FAIL  CHECKS: workflow not finished or failed: Tests"
 runs "[$(wfrun 2 completed success),$(wfrun 1 completed cancelled)]"; has "older cancelled run, newer passed: green" "$out" "ok    CI checks green"
+for old in "queued:" "completed:failure" "completed:startup_failure"; do
+  runs "[$(wfrun 2 completed skipped),$(wfrun 1 "${old%:*}" "${old#*:}")]"
+  has "older run $old, newer skipped: blocked" "$out" "FAIL  CHECKS: workflow not finished or failed: Tests"
+done
+runs "[$(wfrun 2 completed success),$(wfrun 1 in_progress "")]"; has "older run unfinished, newer passed: blocked" "$out" "FAIL  CHECKS: workflow not finished"
+runs "[$(wfrun 2 completed skipped),$(wfrun 1 completed success)]"; has "older run passed, newer skipped: green" "$out" "ok    CI checks green"
+runs "[$(wfrun 1 completed skipped)]"; has "only a skipped run: no effect" "$out" "ok    CI checks green"
+FACTORY_CI_WAIT_SECONDS=08 checks "[$(run lint FAILURE)]"; has "waiting time with a leading zero: accepted" "$out" "not green: lint"
 rm "$TMP/gh/run-list.json"; checks "[$(run lint SUCCESS)]"; has "unreadable workflow runs: blocked" "$out" "FAIL  CHECKS: could not read workflow runs"
 echo '[]' > "$TMP/gh/run-list.json"
 

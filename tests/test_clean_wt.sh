@@ -105,6 +105,10 @@ ok "file appears after the check: file, branch, and state survive" test -f "$TMP
 rm "$TMP/a/wt-6/late.py"
 down "cd '$TMP/a/wt-6' && echo x > c.txt && git add -A && git commit -qm late"; apply6
 ok "commit appears after the check: worktree and branch survive" test -f "$TMP/a/wt-6/c.txt" -a "$(git rev-parse feat/6-demo)" = "$(sha 6)"
+down "exit 3"; apply6
+eq "stack cannot be stopped: exit code 1" "$rc" 1
+has "stack cannot be stopped: explained" "$out" "KEEP $TMP/a/wt-6: its stack could not be stopped"
+ok "stack cannot be stopped: worktree, branch, and state survive" kept6
 down ""
 git worktree lock "$TMP/a/wt-6"; apply6; git worktree unlock "$TMP/a/wt-6"
 has "locked: kept" "$out" "KEEP $TMP/a/wt-6 (feat/6-demo): the worktree is locked"

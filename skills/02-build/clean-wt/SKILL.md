@@ -48,7 +48,7 @@ A dirty worktree that holds only **untracked** test artefacts (`tests/e2e/test-r
 
 If `FACTORY_COMPOSE_PROJECT` is configured and a running container is bind-mounted on a worktree scheduled for removal, `clean_wt.sh` rebuilds the shared stack from the main checkout **before** deleting that worktree.
 
-With `--apply`, each worktree is checked again just before it is removed. If it changed in the meantime, or git refuses to remove it, the worktree, its branch, and its state folder stay (its stack may already be stopped), and the script exits with code 1. Never remove such a worktree with `--force` yourself: show the user what is in it.
+With `--apply`, each worktree is checked again just before it is removed. If it changed in the meantime, its stack cannot be stopped, or git refuses to remove it, the worktree, its branch, and its state folder stay (its stack may already be stopped), and the script exits with code 1. Never remove such a worktree with `--force` yourself: show the user what is in it.
 
 ## Report Format
 

@@ -355,7 +355,7 @@ while IFS='|' read -r wt id br dirty pr_num pr_url head; do
   fi
   if [ -n "${FACTORY_WT_DOWN_SCRIPT:-}" ] && [ -x "${FACTORY_WT_DOWN_SCRIPT}" ]; then
     # No --purge: the state folder is deleted below, once the worktree is really gone.
-    "${FACTORY_WT_DOWN_SCRIPT}" "$id" || true
+    "${FACTORY_WT_DOWN_SCRIPT}" "$id" || { stop_removal "$wt" "$id" "its stack could not be stopped"; continue; }
   fi
   # The stop script can take a while and can write files, so look again.
   unchanged_since_check "$wt" "$head" || { stop_removal "$wt" "$id" "it changed while its stack was being stopped"; continue; }

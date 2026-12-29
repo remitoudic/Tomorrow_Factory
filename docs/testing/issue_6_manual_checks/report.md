@@ -9,7 +9,7 @@ All steps passed.
 ### 1. A PR without CI is blocked
 - **Action:** Run ship_pr.sh 9 --dry-run for a PR without any CI checks (simulated GitHub response).
 - **Expected:** The CHECKS gate fails and asks for a CI workflow. 'CI checks green' does not appear.
-- **Result:** Passed. The CHECKS gate fails and asks for a CI workflow. The other failed gates are expected, because the sample PR has no spec or report.
+- **Result:** Passed. The CHECKS gate blocks the PR and asks for a CI workflow. STATE, REPORT, and PREFLIGHT also block it, as expected, because the sample PR has no spec or report.
 
 ![1. A PR without CI is blocked](docs/testing/issue_6_manual_checks/step1.png)
 

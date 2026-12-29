@@ -7,6 +7,7 @@ Subcommands:
   can-edit <login> <comment-id> <comments.json>  print yes/no: is that comment the user's latest one
   normalize <comment-body-file> <report.md> <max-desktop> <max-mobile>
                                              rewrite uploaded images to <img width=...>, exit 0 if changed
+  verdict <report.md | ->                    print passed, failed, unclear, or missing for all steps
   width <png> <max-desktop> <max-mobile>     print the display width for one PNG
 """
 
@@ -22,6 +23,28 @@ REF_RE = re.compile(
     re.IGNORECASE,
 )
 ASSET_MD_RE = re.compile(r'!\[([^\]]*)\]\((https://github\.com/user-attachments/assets/[^)]+)\)')
+# "- **Result:** Passed. ...", "Ergebnis: Nicht bestanden", or "| Result | Passed |".
+RESULT_RE = re.compile(r"^[\s>*+|-]*(?:Result|Ergebnis)\b[\s:*_|]*(.*)$", re.IGNORECASE)
+FAILED_RE = re.compile(r"^\W*(?:failed|fail|fails|not passed|did not pass|nicht bestanden|fehlgeschlagen)\b", re.IGNORECASE)
+PASSED_RE = re.compile(r"^\W*(?:passed|pass|passes|bestanden)\b", re.IGNORECASE)
+CELL_RE = re.compile(r"^\W*(?:(failed|fail|nicht bestanden|fehlgeschlagen)|(?:passed|pass|bestanden))\W*$", re.IGNORECASE)
+
+
+def verdict(text):
+    """Only the first words of a result count: a passed step can mention a failure."""
+    found = set()
+    for line in text.splitlines():
+        result = RESULT_RE.match(line)
+        if result and result.group(1).strip():
+            words = result.group(1)
+            found.add("failed" if FAILED_RE.match(words) else "passed" if PASSED_RE.match(words) else "unclear")
+        elif line.lstrip().startswith("|"):
+            for cell in map(CELL_RE.match, line.split("|")):
+                if cell:
+                    found.add("failed" if cell.group(1) else "passed")
+        elif re.search(r"\bnot all steps passed\b", line, re.IGNORECASE):
+            found.add("failed")
+    return next((v for v in ("failed", "unclear", "passed") if v in found), "missing")
 
 
 def png_size(path):
@@ -148,6 +171,10 @@ def main(argv):
         return cmd_can_edit(*args)
     if cmd == "normalize":
         return cmd_normalize(*args)
+    if cmd == "verdict":
+        with open(0 if args[0] == "-" else args[0], encoding="utf-8") as fh:
+            print(verdict(fh.read()))
+        return 0
     if cmd == "width":
         print(calc_width(args[0], int(args[1]), int(args[2])))
         return 0

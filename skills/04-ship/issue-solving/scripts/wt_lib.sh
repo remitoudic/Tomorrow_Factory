@@ -125,14 +125,23 @@ use_worktree_env() {
   export COMPOSE_PROJECT_NAME
 }
 
-# isolated_stack <command>...: fail when a command starts or stops Compose resources
-# that other stacks share. Call use_worktree_env first, and run it in the worktree.
-isolated_stack() {
-  local found
-  found="$(/usr/bin/python3 "$WT_SCRIPTS_DIR/check_compose.py" "$@")" && return 0
-  warn "the Compose file has fixed names that all worktrees and the main checkout share:"
-  printf '%s\n' "$found" | sed 's/^/  /' >&2
-  return 1
+# run_stack <folder> <command>: run a stack command for this worktree. compose_guard
+# refuses Compose calls that would touch names shared with other stacks. Returns 97
+# after a refusal. Call use_worktree_env first.
+run_stack() {
+  local rc=0 refused
+  refused="$(mktemp)"
+  (
+    export PATH="$WT_SCRIPTS_DIR/compose_guard:$PATH" FACTORY_GUARD_FILE="$refused" FACTORY_GUARD_PROJECT="$COMPOSE_PROJECT_NAME"
+    cd "$1" && eval "$2"
+  ) || rc=$?
+  if [ -s "$refused" ]; then
+    warn "refused a Compose command, because other stacks can share these names:"
+    sort -u "$refused" >&2
+    rc=97
+  fi
+  rm -f "$refused"
+  return "$rc"
 }
 
 find_branch() {

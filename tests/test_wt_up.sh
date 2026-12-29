@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# The Compose plugin is found through the real home folder.
+export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 . "$(dirname "$0")/lib.sh"
 new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 STATE="$XDG_CACHE_HOME/code-factory-wt"
@@ -85,6 +87,7 @@ has "--restart: runs the restart command" "$out" "RESTARTED"
 hasnt "--restart: does not run the start command" "$out" "STARTED
 STARTED"
 
+REAL_DOCKER="$(command -v docker || true)"
 # Compose files with names that all stacks share. The fake docker prints $COMPOSE_JSON.
 printf '#!/bin/bash\necho "$*" >> "%s"\ncase "$*" in *config*) printf "%%s" "$COMPOSE_JSON" ;; *) echo "RAN $*" ;; esac\n' "$TMP/docker.log" > "$TMP/bin/docker"; chmod +x "$TMP/bin/docker"
 P7="$(val 7 COMPOSE_PROJECT_NAME)"
@@ -101,11 +104,40 @@ shared "fixed volume name" "name 'pgdata' of volume 'db'" "{\"name\":\"$P7\",\"v
 shared "fixed network name" "name 'net' of network 'default'" "{\"name\":\"$P7\",\"networks\":{\"default\":{\"name\":\"net\"}}}"
 shared "fixed container name" "container_name 'db' of service 'pg'" "{\"name\":\"$P7\",\"services\":{\"pg\":{\"container_name\":\"db\"}}}"
 shared "fixed project name" "project name 'other'" '{"name":"other"}'
-has "Compose is read with the flags of the command" "$(cat "$TMP/docker.log")" "compose -f my stack.yml --profile dev config --format json"
+has "Compose is read with the flags of the command" "$(cat "$TMP/docker.log")" "compose -f my stack.yml --profile dev --profile * config --format json"
 export COMPOSE_JSON="{\"name\":\"$P7\",\"services\":{\"pg\":{}},\"volumes\":{\"db\":{\"name\":\"${P7}_db\"},\"cache\":{\"name\":\"cache\",\"external\":true}},\"networks\":{\"default\":{\"name\":\"${P7}_default\"}}}"
 up 7; has "own names and an external volume: starts" "$out" "RAN compose -f my stack.yml"
 has "own names: wt_down stops" "$("$SK/wt_down.sh" 7 2>&1)" "RAN compose down -v"
-rm "$TMP/bin/docker"
+export COMPOSE_JSON=broken; up 7
+ok "unreadable Compose file: fails" test "$rc" != 0
+hasnt "unreadable Compose file: starts nothing" "$out" "RAN"
+FACTORY_STACK_UP_CMD="docker ps; docker compose version" up 7
+has "other docker commands: not affected" "$out" "RAN ps
+RAN compose version"
+
+# Real Compose reads the file that each call uses. Nothing is started: only its config
+# command reaches the real program.
+if [ -n "$REAL_DOCKER" ] && "$REAL_DOCKER" compose version >/dev/null 2>&1; then
+  printf '#!/bin/bash\ncase "$*" in *" config "*) exec "%s" "$@" ;; *) echo "RAN $*" ;; esac\n' "$REAL_DOCKER" > "$TMP/bin/docker"
+  mkdir -p "$TMP/a/wt-7/sub"
+  printf 'services: {a: {image: x}}\n' > "$TMP/a/wt-7/compose.yml"
+  printf 'services: {a: {image: x, volumes: ["data:/d"], profiles: ["dev"]}}\nvolumes: {data: {name: pgdata}}\n' | tee "$TMP/a/wt-7/dev.yml" > "$TMP/a/wt-7/sub/compose.yml"
+  printf 'up:\n\t@docker compose -f dev.yml up -d\n' > "$TMP/a/wt-7/Makefile"
+  FACTORY_STACK_UP_CMD="docker compose up -d" up 7; has "real Compose, own names: starts" "$out" "RAN compose up -d"
+  for cmd in "COMPOSE_FILE=dev.yml docker compose up -d" "export COMPOSE_FILE=dev.yml; docker compose up -d" "cd sub && docker compose up -d" \
+    "docker --context default compose -f dev.yml up -d" 'docker compose -f ${DEV_FILE:-dev.yml} up -d' "make up" "COMPOSE_PROJECT_NAME=other docker compose up -d" "docker compose -p other up -d"; do
+    FACTORY_STACK_UP_CMD="$cmd" up 7
+    ok "'$cmd': fails" test "$rc" != 0
+    has "'$cmd': refused" "$out" "refused a Compose command"; hasnt "'$cmd': starts nothing" "$out" "RAN"
+  done
+else
+  echo "SKIP: real Compose cases, Docker Compose is not installed"
+fi
+rm -f "$TMP/bin/docker"
+FACTORY_STACK_UP_CMD="" FACTORY_STACK_RESTART_CMD="echo RESTARTED" FACTORY_APP_URL="http://localhost:3000" up 7 --restart
+hasnt "--restart with a fixed address: starts nothing" "$out" "RESTARTED"
+FACTORY_HEALTH_URL="HTTP://localhost:{BACKEND_PORT}/health" up 7 --worktree-only
+eq "health address with an uppercase scheme" "$(val 7 BACKEND_URL)" "HTTP://localhost:$(val 7 BACKEND_PORT)"
 
 # Options in lines about wt_up, and in the list that explains them.
 opts="$(grep -rhE 'wt_up\.sh|wt-up' "$ROOT/skills" --include=*.md | grep -oE '(wt_up\.sh|wt-up)[^|]*' | sed -E 's/(wt_down|wt_test|wt_e2e|clean_wt|ship_pr).*//' | grep -oE -- '--[a-z]+(-[a-z]+)*'; grep -hoE '^- `--[a-z-]+' "$ROOT/skills/04-ship/issue-solving/SKILL.md" | grep -oE -- '--[a-z-]+')"

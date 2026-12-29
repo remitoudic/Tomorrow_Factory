@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Stand-in for docker and docker-compose while a worktree's stack command runs.
+
+wt_lib.sh puts this folder first on PATH. Every Compose call that changes a stack is
+checked with the exact folder, variables, and flags it was made with. When it would
+use a fixed container, volume, network, or project name, which other stacks share,
+the call is refused and the reason is written to $FACTORY_GUARD_FILE. Everything else
+is passed on to the real program unchanged.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+CHANGES = {"up", "down", "create", "run", "start", "stop", "restart", "rm", "kill", "watch"}
+# Global flags that take a separate value.
+DOCKER_VALUES = {"--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"}
+COMPOSE_VALUES = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory",
+                  "--ansi", "--progress", "--parallel"}
+
+
+def split_flags(args, with_value):
+    """Split args into leading flags and the rest."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in with_value else 1
+    return args[:i], args[i:]
+
+
+def shared_names(config, project):
+    if project not in (config.get("name") or ""):
+        yield f"project name '{config.get('name')}'"
+    for name, service in (config.get("services") or {}).items():
+        if project not in (service.get("container_name") or project):
+            yield f"container_name '{service['container_name']}' of service '{name}'"
+    for kind in ("volumes", "networks"):
+        for key, item in (config.get(kind) or {}).items():
+            item = item or {}
+            # Compose never removes external volumes and networks.
+            if not item.get("external") and project not in (item.get("name") or project):
+                yield f"name '{item['name']}' of {kind[:-1]} '{key}'"
+
+
+def refuse(lines):
+    text = "".join(f"  {line}\n" for line in lines)
+    with open(os.environ["FACTORY_GUARD_FILE"], "a", encoding="utf-8") as handle:
+        handle.write(text)
+    sys.exit(97)
+
+
+def main():
+    here = os.path.dirname(os.path.realpath(__file__))
+    path = [p for p in os.environ.get("PATH", "").split(os.pathsep) if os.path.realpath(p or ".") != here]
+    env = {**os.environ, "PATH": os.pathsep.join(path)}
+    name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
+    real = shutil.which(name, path=env["PATH"])
+    if not real:
+        sys.exit(f"{name}: command not found")
+
+    command, rest = [real], args
+    if name == "docker":
+        flags, rest = split_flags(args, DOCKER_VALUES)
+        command += flags
+        if rest[:1] != ["compose"]:
+            os.execve(real, [name, *args], env)
+        command.append("compose")
+        rest = rest[1:]
+    flags, rest = split_flags(rest, COMPOSE_VALUES)
+    command += flags
+    if rest and rest[0] in CHANGES and not {"-h", "--help"} & set(rest):
+        # All profiles, because `down -v` also removes what inactive ones declare.
+        result = subprocess.run([*command, "--profile", "*", "config", "--format", "json"], env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        try:
+            found = list(shared_names(json.loads(result.stdout), os.environ["FACTORY_GUARD_PROJECT"]))
+        except (ValueError, AttributeError):
+            found = ["the Compose configuration could not be read: " + (result.stderr.strip() or "is this Compose v2?")]
+        if found:
+            refuse(found)
+    os.execve(real, [name, *args], env)
+
+
+if __name__ == "__main__":
+    main()

@@ -58,7 +58,7 @@ eq "--reset-db of 1: data of 2 is kept" "$(get "$(url 2 BACKEND_URL)/note")" kep
 # Manual commands after sourcing the env file of worktree 1.
 manual() { ( . "$STATE/1/env"; "$@" ); }
 eq "manual docker compose: finds the two services of 1" "$(manual bash -c "cd '$TMP/a/wt-1' && docker compose ps -q | wc -l | tr -d ' '")" 2
-main_cmd="$(sed -n 's/^ *(\(unset APP_PORT.*\); cd .*/\1/p' "$ROOT/skills/03-verify/run-e2e-local/SKILL.md")"
+main_cmd="$(sed -n 's/^ *(\(unset APP_PORT.*\); cd .*FACTORY_STACK_UP_CMD:?.*/\1/p' "$ROOT/skills/03-verify/run-e2e-local/SKILL.md")"
 has "documented command for the main stack: main project and ports" "$(manual bash -c "$main_cmd; docker compose config --format json" | tr -d ' \n')" '"name":"shared-name"'
 hasnt "documented command for the main stack: no worktree port" "$(manual bash -c "$main_cmd; docker compose config")" "$(url 1 APP_PORT)"
 

@@ -39,6 +39,12 @@ if [ "$RESET_DB" = 1 ]; then
   [ -n "${FACTORY_DB_RESET_CMD:-}" ] || die "--reset-db needs FACTORY_DB_RESET_CMD in factory.config.env"
 fi
 
+START_CMD="${FACTORY_STACK_UP_CMD:-}"
+if [ "$RESTART" = 1 ] && [ "$RESET_DB" = 0 ]; then
+  # Never fall back to the stop command: it can delete the data.
+  START_CMD="${FACTORY_STACK_RESTART_CMD:-$START_CMD}"
+fi
+
 # With a fixed address, any other app that answers there would look like this stack.
 for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
   eval "value=\${$setting:-}"
@@ -46,7 +52,7 @@ for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
     ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) continue ;;
   esac
   problem="$setting has a fixed address ($value), so all worktrees share it; use {APP_PORT} or {BACKEND_PORT}"
-  if [ "$WORKTREE_ONLY" = 1 ] || [ -z "${FACTORY_STACK_UP_CMD:-}" ]; then warn "$problem"; else die "$problem"; fi
+  if [ "$WORKTREE_ONLY" = 1 ] || [ -z "$START_CMD" ]; then warn "$problem"; else die "$problem"; fi
 done
 
 [ -d "$MAIN/.git" ] || [ -f "$MAIN/.git" ] || die "git checkout not found: $MAIN"
@@ -106,7 +112,7 @@ HEALTH_URL="$(fill_ports "${FACTORY_HEALTH_URL:-$BASE_URL}")"
 if [ -n "${FACTORY_BACKEND_URL:-}" ]; then
   BACKEND_URL="$(fill_ports "$FACTORY_BACKEND_URL")"
 elif [ -n "${FACTORY_HEALTH_URL:-}" ]; then
-  BACKEND_URL="$(printf '%s' "$HEALTH_URL" | sed -E 's#^(([a-z]+://)?[^/]+).*#\1#')"
+  BACKEND_URL="$(printf '%s' "$HEALTH_URL" | sed -E 's#^(([A-Za-z]+://)?[^/]+).*#\1#')"
 else
   BACKEND_URL="http://localhost:$BACKEND_PORT"
 fi
@@ -133,22 +139,16 @@ if [ "$WORKTREE_ONLY" = 1 ]; then
 fi
 
 use_worktree_env "$ID"
-START_CMD="${FACTORY_STACK_UP_CMD:-}"
-if [ "$RESTART" = 1 ] && [ "$RESET_DB" = 0 ]; then
-  # Never fall back to the stop command: it can delete the data.
-  START_CMD="${FACTORY_STACK_RESTART_CMD:-$START_CMD}"
-fi
-(cd "$WT" && isolated_stack "$START_CMD" "${FACTORY_DB_RESET_CMD:-}") || die "nothing was started; remove these names from the Compose file"
 if [ "$RESET_DB" = 1 ]; then
   say "resetting data: $FACTORY_DB_RESET_CMD"
-  (cd "$WT" && eval "$FACTORY_DB_RESET_CMD") || die "FACTORY_DB_RESET_CMD failed"
+  run_stack "$WT" "$FACTORY_DB_RESET_CMD" || die "FACTORY_DB_RESET_CMD failed"
 fi
 
 if [ -z "$START_CMD" ]; then
   say "READY $WT (FACTORY_STACK_UP_CMD is not set, so nothing was started)"
   exit 0
 fi
-(cd "$WT" && eval "$START_CMD")
+run_stack "$WT" "$START_CMD" || die "the stack command failed: $START_CMD"
 
 TIMEOUT="${FACTORY_HEALTH_TIMEOUT_SECONDS:-120}"
 say "waiting up to ${TIMEOUT}s for $HEALTH_URL"

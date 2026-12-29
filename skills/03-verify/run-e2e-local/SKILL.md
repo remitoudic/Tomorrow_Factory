@@ -23,7 +23,7 @@ All stack commands and environment settings come from `factory.config.env` (`FAC
 - Zero AI/agent attribution in commits or PR descriptions (`Co-authored-by`, `Signed-off-by`, "Generated with", etc.).
 - The stack of the main checkout is separate and keeps running. If it is down at the end of the session, start it without the worktree's variables, and never run `$FACTORY_STACK_DOWN_CMD` there, because it can delete the development data:
   ```bash
-  (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd /path/to/main-checkout && eval "$FACTORY_STACK_UP_CMD")
+  (unset APP_PORT BACKEND_PORT COMPOSE_PROJECT_NAME; cd /path/to/main-checkout && eval "${FACTORY_STACK_UP_CMD:?take it from factory.config.env}")
   ```
 
 ## 1. Create a Dedicated E2E Worktree

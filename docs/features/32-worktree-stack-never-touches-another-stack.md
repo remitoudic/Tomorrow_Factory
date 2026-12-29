@@ -30,7 +30,7 @@ A worktree reports `READY` only for its own app, a restart never deletes data, a
 
 ### Description
 
-`wt_up.sh` stops when it would start a stack with a fixed address or a Compose file with fixed container, volume or network names. `wt_down.sh` does not run the stop command in that case. `--restart` without a restart command only runs the start command. The `env` file contains the Compose project name. The skills restart the main stack in a clean environment.
+`wt_up.sh` stops when it would start a stack with a fixed address, or when a Compose call uses fixed container, volume or network names. `wt_down.sh` does not run the stop command in that case. `--restart` without a restart command only runs the start command. The `env` file contains the Compose project name. The skills restart the main stack in a clean environment.
 
 ### Validation criteria
 
@@ -48,7 +48,7 @@ A worktree reports `READY` only for its own app, a restart never deletes data, a
 2. Remove the stop command from the restart fallback.
 3. Export `COMPOSE_PROJECT_NAME` in the `env` file.
 4. Accept health addresses without a scheme when deriving `BACKEND_URL`.
-5. Read `docker compose config` when a stack command calls Compose directly, and stop on fixed container, volume or network names. External volumes and networks are allowed, because Compose never removes them.
+5. While a stack command runs, check each Compose call with `docker compose config`, and refuse it when it uses a fixed container, volume, network or project name. External volumes and networks are allowed, because Compose never removes them.
 6. Correct `run-e2e-local/SKILL.md` and the other documentation.
 
 ## 4. Testing strategy

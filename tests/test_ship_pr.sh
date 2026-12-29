@@ -115,6 +115,7 @@ comments "$(review OWNER rejected),$(review OWNER approved)"; run_dry; eq "appro
 comments '{"authorAssociation":"OWNER","body":"I quote: <!-- factory-review commit=0 result=approved -->"}'; blocked "quoted marker" "no independent review on the PR"
 comments "$(review OWNER approved $MAINSHA),$(review COLLABORATOR accepted),$(review NONE approved $MAINSHA)"; run_dry
 eq "newer review with accepted remarks: exit 0" "$rc" 0; has "newer review with accepted remarks: shown" "$out" "open remarks accepted on the PR"
+comments '{"authorAssociation":"OWNER","body":"before"},'"$(review OWNER approved)"',{"authorAssociation":"OWNER","body":"Phase 2 Complete"}'; run_dry; eq "between ordinary comments: exit 0" "$rc" 0
 comments '{"authorAssociation":"NONE","viewerDidAuthor":true,"body":"'"$(review X approved | jq -r .body | head -1)"'"}'; run_dry; eq "own comment: exit 0" "$rc" 0
 
 # 4. WORKTREE fails when untracked file exists
@@ -201,6 +202,16 @@ eq "check fails after the gate: exit 1" "$rc" 1
 has "check fails after the gate: the gate had passed" "$out" "ok    CI checks green"
 ok "check fails after the gate: not merged" test ! -f "$TMP/merged"
 rm "$TMP/fail-late"; write_gh_ok
+cp "$TMP/bin/gh" "$TMP/bin/gh-late"; rm -f "$TMP/read-once"
+cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+case "\$*" in *"json comments"*"factory-review"*) [ ! -f "$TMP/review-read" ] || jq '.comments[0].body |= sub("approved"; "rejected")' "$TMP/gh/pr-view.json" > "$TMP/w" && [ ! -f "$TMP/review-read" ] || cp "$TMP/w" "$TMP/gh/pr-view.json" ;;
+  *statusCheckRollup*) touch "$TMP/review-read" ;; esac
+exec "$TMP/bin/gh-late" "\$@"
+GH
+chmod +x "$TMP/bin/gh"; out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
+eq "review withdrawn after the gate: exit 1" "$rc" 1; has "review withdrawn after the gate: named" "$out" "the independent review changed"; ok "review withdrawn after the gate: not merged" test ! -f "$TMP/merged"
+mv "$TMP/bin/gh-late" "$TMP/bin/gh"; write_gh_ok
 out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
 eq "all green: exit 0" "$rc" 0
 has "all green: merges the checked commit" "$(cat "$TMP/merged" 2>/dev/null)" "--squash --match-head-commit $(git -C "$WT" rev-parse HEAD)"

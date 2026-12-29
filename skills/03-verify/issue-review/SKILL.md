@@ -17,6 +17,7 @@ The agent that writes a change misses its own mistakes. This skill has the chang
 ## Rules
 
 - Tests passing is not a review. Always run this skill, also for small changes.
+- **The model that wrote the code never reviews it.** Name it honestly with `--author`: the scripts cannot check this. Name every model that wrote a part.
 - The reviewers judge, you decide: check every finding yourself before you change code.
 - Never write a review yourself in place of a reviewer, and never change a reviewer's verdict.
 - Never edit the scripts, the settings, or the comment on the pull request to get past the review.
@@ -27,8 +28,10 @@ The agent that writes a change misses its own mistakes. This skill has the chang
 Commit your work, then run:
 
 ```bash
-factory review <id> --focus "<what would hurt most if it is wrong>"
+factory review <id> --author "<your model, for example Claude Opus 5>" --focus "<what would hurt most if it is wrong>"
 ```
+
+`--author` is the AI model that wrote the code (use it again for each further model, or `human`). A reviewer with the same model is not started, also not in another version. Models of other companies are tried first. At least one review must come from another model, or nothing can be posted.
 
 `--focus` names the main risk of this change in one sentence, for example: "this script deletes folders: any way that it removes the wrong one". The command waits until all reviewers finish, which can take several minutes, so run it in the background when you can.
 
@@ -37,7 +40,7 @@ factory review <id> --focus "<what would hurt most if it is wrong>"
 | `0` | All reviewers that finished approve | Step 2 for minor findings, then step 3 |
 | `1` | Error, nothing was reviewed | Fix what the message says |
 | `2` | A reviewer asks for changes | Step 2 |
-| `3` | No reviewer finished | See **No Tool Available** |
+| `3` | No reviewer with another model finished | See **No Tool Available** |
 
 ## 2. Check and Fix the Findings
 
@@ -66,11 +69,11 @@ If a review finds a serious defect in code whose approval is already posted, wit
 
 ## No Tool Available
 
-Let a fresh agent without your history do the review, for example a subagent with another model:
+Let a fresh agent without your history do the review, for example a subagent. It must use another model than the one that wrote the code:
 
 1. Give it only this task: "Follow `prompt.md` in `<bundle folder>`". The command prints the folder.
 2. Save its full answer to a file.
-3. Add it: `factory review <id> --add <name> <file>`
+3. Add it: `factory review <id> --add <name> <model> <file>`
 
 This also works to add one more reviewer. If you cannot start another agent, stop and ask the user for a review.
 
@@ -82,7 +85,7 @@ Everything works without settings. `factory review --list` shows what is availab
 |---|---|
 | `FACTORY_REVIEWERS` | Reviewers of this project, for example `"claude grok"`. All of them run. Without it, the first two that work are used. |
 | `FACTORY_REVIEWER_<NAME>_CMD` | Adds a tool, or replaces the command of a known one. The command runs in the bundle folder, gets the prompt from the standard input, and prints its review. Give it read-only options. |
-| `FACTORY_REVIEWER_<NAME>_MODEL` | Model of a known tool |
+| `FACTORY_REVIEWER_<NAME>_MODEL` | Model of a reviewer. Needed for `cursor`, `opencode`, and your own tools, because they can run many models. Without it, their review does not count as independent. |
 | `FACTORY_REVIEW_TIMEOUT_SECONDS` | Time limit of each reviewer (default 900) |
 
 Example for a tool that the factory does not know:
@@ -90,4 +93,5 @@ Example for a tool that the factory does not know:
 ```bash
 FACTORY_REVIEWERS="grok mytool"
 FACTORY_REVIEWER_MYTOOL_CMD="mytool --read-only"
+FACTORY_REVIEWER_MYTOOL_MODEL="name-of-its-model"
 ```

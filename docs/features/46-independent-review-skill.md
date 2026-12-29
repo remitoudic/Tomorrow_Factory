@@ -24,6 +24,7 @@ A new skill, `/issue-review`, has a change reviewed by other AI tools. It works 
 1. `factory review <id>` collects the issue description, the change, and a copy of the branch in a folder outside the repository. It starts the reviewers there at the same time, each with a time limit and without write access.
 2. Without settings, it uses the first two tools that work from: Claude Code, Grok, Antigravity, Cursor, OpenCode. If one fails, it tries the next one. `FACTORY_REVIEWERS` selects the reviewers of a project, and `FACTORY_REVIEWER_<NAME>_CMD` adds any other tool.
 3. If no tool works, the agent reviews with a fresh subagent and adds the result with `--add`.
+   The author's model is given with `--author`. A tool with the same model is not started, models of other companies come first, and at least one review must come from another model.
 4. The agent checks each finding, fixes the confirmed ones with a test, and starts another round. Reviewers then also see the earlier findings.
 5. `--post` writes the result as a comment on the pull request. It refuses while a reviewer asks for changes, unless a reason is given, which is shown in the comment.
 6. `ship_pr.sh` merges only when a comment of a person with access to the repository covers the current change. A rebase or a new test report does not make a review outdated. A change to the code does.
@@ -47,6 +48,7 @@ flowchart LR
 - [ ] `--post` refuses when no reviewer finished, when a reviewer asks for changes and no reason is given, and when the code changed after the review.
 - [ ] `ship_pr.sh` blocks a pull request without a review, with an outdated review, and with a review comment of a person without access to the repository.
 - [ ] After a rebase without conflicts, and after a commit that only adds the test report, the review still counts.
+- [ ] The model that wrote the code never reviews it. A result can only be posted when a review by another, known model finished, and the comment shows how independent the reviews are.
 - [ ] Two rounds of the same issue cannot run at once, and a posted approval can be withdrawn.
 - [ ] `/issue-solving` and `/issue-shipping` contain the review step.
 
@@ -76,7 +78,7 @@ Run these in a disposable test repository, never in production.
 
 #### Unit tests
 
-- `tests/test_issue_review.sh`: choice of reviewers, next tool after a failure, time limit, missing verdict, custom tool, and the coverage after a rebase, a report commit, and a code change.
+- `tests/test_issue_review.sh`: choice of reviewers, next tool after a failure, time limit, missing verdict, models of the author and the reviewers, custom tool, and the coverage after a rebase, a report commit, and a code change.
 
 #### Integration tests
 

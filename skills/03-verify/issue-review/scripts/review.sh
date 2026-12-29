@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Independent review of the change of <issue-id> by other AI tools.
 #
-#   review.sh <issue-id> [--focus <text>]       start a review round and print the reviews
-#   review.sh <issue-id> --add <name> <file>    add a review that was written without this script
+#   review.sh <issue-id> --author <model> [--focus <text>]
+#                                               start a review round and print the reviews. The author
+#                                               is the AI model that wrote the code, or "human"
+#   review.sh <issue-id> --add <name> <model> <file>
+#                                               add a review that was written without this script
 #   review.sh <issue-id> --post <summary-file> [--accept <reason> | --reject]
 #                                               post the result on the pull request
 #   review.sh --list                            show the reviewers on this machine
 #   All of them take --repo <path>.
 #
-# Exit codes: 0 all approve, 1 error, 2 a reviewer asks for changes, 3 no reviewer finished
+# Exit codes: 0 all approve, 1 error, 2 a reviewer asks for changes, 3 no independent review
 # Compatible with macOS bash 3.2.
 set -euo pipefail
 
@@ -27,17 +30,20 @@ done
 # shellcheck disable=SC1090
 . "$SK/wt_lib.sh"
 
-ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REJECT=0 REPO_ARG=""
+ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REJECT=0 AUTHOR="" MODEL="" REPO_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --focus) shift; FOCUS="${1:?--focus requires a text}" ;;
-    --add) ACTION=add; NAME="${2:?--add requires a name and a file}"; FILE="${3:?--add requires a name and a file}"; shift 2 ;;
+    --author) shift; AUTHOR="${AUTHOR}${AUTHOR:+,}${1:?--author requires a model}" ;;
+    --add)
+      [ $# -ge 4 ] || die "--add requires a name, a model, and a file"
+      ACTION=add; NAME="$2"; MODEL="$3"; FILE="$4"; shift 3 ;;
     --post) ACTION=post; shift; FILE="${1:?--post requires a summary file}" ;;
     --accept) shift; ACCEPT="${1:?--accept requires a reason}" ;;
     --reject) REJECT=1 ;;
     --list) ACTION=list ;;
     --repo) shift; REPO_ARG="${1:?--repo requires a path}" ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     -*) die "unknown flag $1" ;;
     *) [ -z "$ID" ] || die "only one issue at a time"; ID="$1" ;;
   esac
@@ -47,6 +53,10 @@ if [ "$ACTION" != list ]; then
   [ -n "$ID" ] || die "usage: review.sh <issue-id> [--focus <text>] [--repo <path>]"
   check_id "$ID"
 fi
+if [ "$ACTION" = run ]; then
+  case "$AUTHOR" in *[A-Za-z]*) ;; *) die "--author is missing: name the AI model that wrote the code, for example --author \"Claude Opus 5\", or \"human\"" ;; esac
+fi
+[ "$REJECT" = 0 ] || [ -z "$ACCEPT" ] || die "--accept and --reject cannot be combined"
 if [ -n "$FILE" ]; then
   [ -s "$FILE" ] || die "file is missing or empty: $FILE"
   FILE="$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")"
@@ -81,7 +91,13 @@ if ! mkdir "$RD/lock" 2>/dev/null; then
     die "another review of issue $ID is running (process ${owner:-unknown}); wait for it. If none is running, delete $RD/lock"
   fi
   warn "removing the lock of a review that was stopped"
-  rm -rf "$RD/lock"
+  # Rename first: another process can have replaced the lock since we read it.
+  mv "$RD/lock" "$RD/lock.$$" 2>/dev/null || die "another review of issue $ID just started"
+  if [ "$(cat "$RD/lock.$$/pid" 2>/dev/null || true)" != "$owner" ]; then
+    mv "$RD/lock.$$" "$RD/lock"
+    die "another review of issue $ID just started"
+  fi
+  rm -rf "$RD/lock.$$"
   mkdir "$RD/lock" 2>/dev/null || die "another review of issue $ID just started"
 fi
 trap 'rm -rf "$RD/lock"' EXIT
@@ -90,6 +106,8 @@ echo $$ > "$RD/lock/pid"
 # The reviews in $REVIEWS are for the commit in $RD/commit.
 require_current() {
   [ -f "$RD/commit" ] || die "no review round yet; run: factory review $ID"
+  FACTORY_REVIEW_AUTHOR="$(cat "$RD/author")"
+  export FACTORY_REVIEW_AUTHOR
   review_covers "$MAIN" "$(cat "$RD/commit")" "$HEAD_SHA" "$ID" || die "the code changed after the review; run: factory review $ID"
 }
 
@@ -126,6 +144,8 @@ prepare_bundle() {
     [ ! -f "$BUNDLE/previous.md" ] || printf '\nThis is a later round. previous.md has the reviews of the round before. First check whether each of their findings is fixed, then look for new defects that the fixes cause.\n'
     [ -z "$FOCUS" ] || printf '\nFirst priority of this review: %s\n' "$FOCUS"
   } > "$BUNDLE/prompt.md"
+  printf '%s\n' "$AUTHOR" > "$RD/author"
+  export FACTORY_REVIEW_AUTHOR="$AUTHOR"
   printf '%s\n' "$HEAD_SHA" > "$RD/commit"
 }
 
@@ -136,32 +156,33 @@ case "$ACTION" in
     python3 "$REVIEW_DIR/run_reviewers.py" run "$BUNDLE" "$REVIEWS"
     rc=0; summary || rc=$?
     if [ "$rc" = 3 ]; then
-      say "Let a fresh agent without your history follow $BUNDLE/prompt.md in that folder, save its answer to a file, and run:"
-      say "  factory review $ID --add <name> <file>"
+      say "Let a fresh agent with another model and without your history follow $BUNDLE/prompt.md in that folder, save its answer to a file, and run:"
+      say "  factory review $ID --add <name> <model> <file>"
     fi
     exit "$rc"
     ;;
   add)
     require_current
-    python3 "$REVIEW_DIR/run_reviewers.py" add "$REVIEWS" "$NAME" "$FILE"
+    python3 "$REVIEW_DIR/run_reviewers.py" add "$REVIEWS" "$NAME" "$MODEL" "$FILE"
     summary
     ;;
   post)
-    require_current
-    rc=0; summary || rc=$?
+    # A withdrawal needs no review round: it only makes the gate stricter.
+    rc=0
+    if [ "$REJECT" = 1 ]; then rc=rejected; else require_current; summary || rc=$?; fi
     case "$rc" in
+      rejected) RESULT=rejected ;;
       0) RESULT=approved ;;
-      2) if [ "$REJECT" = 1 ]; then RESULT=rejected
-         elif [ -n "$ACCEPT" ]; then RESULT=accepted
+      2) if [ -n "$ACCEPT" ]; then RESULT=accepted
          else die "a reviewer asks for changes; fix them and review again, or give the reason with --accept"; fi ;;
-      *) die "no reviewer finished, so there is no result to post" ;;
+      *) die "no independent review finished, so there is no result to post" ;;
     esac
     PR="$(gh pr list --head "$BR" --state open --json number -q '.[0].number')" || die "gh pr list failed"
     [ -n "$PR" ] || die "no open PR for $BR"
     [ "$(gh pr view "$PR" --json headRefOid -q .headRefOid)" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
     {
       printf '<!-- factory-review commit=%s result=%s -->\n## Independent Review\n\n' "$HEAD_SHA" "$RESULT"
-      python3 "$REVIEW_DIR/run_reviewers.py" headline "$REVIEWS"
+      [ "$RESULT" = rejected ] || python3 "$REVIEW_DIR/run_reviewers.py" headline "$REVIEWS"
       [ "$RESULT" != rejected ] || printf '\n**Changes needed.** This replaces an earlier approval of the same code.\n'
       [ "$RESULT" != accepted ] || printf '\n**Accepted with open remarks:** %s\n' "$ACCEPT"
       printf '\n'

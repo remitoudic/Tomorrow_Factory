@@ -194,6 +194,11 @@ if [ "$DRY" = 1 ]; then say "ALL GATES PASS (dry run, nothing merged)"; exit 0; 
 # A check may have started or failed while the other gates ran.
 read_ci
 [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
+# The review may have been withdrawn.
+case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+  approved|accepted) ;;
+  *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
+esac
 gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
 RC=$?
 [ "$(field state)" = MERGED ] || { say "NOT MERGED (gh exit $RC)"; exit 1; }

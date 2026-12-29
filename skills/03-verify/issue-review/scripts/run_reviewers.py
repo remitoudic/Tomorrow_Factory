@@ -3,7 +3,7 @@
 
     run_reviewers.py list
     run_reviewers.py run <bundle folder> <reviews folder>
-    run_reviewers.py add <reviews folder> <name> <file>
+    run_reviewers.py add <reviews folder> <name> <model> <file>
     run_reviewers.py summary <reviews folder>
     run_reviewers.py headline <reviews folder>
 
@@ -12,7 +12,9 @@ Settings:
                                      AUTO_COUNT tools that work are used.
     FACTORY_REVIEWER_<NAME>_CMD      command of a reviewer. It runs in the bundle folder, gets the
                                      prompt from the standard input, and prints its review.
-    FACTORY_REVIEWER_<NAME>_MODEL    model for a known tool
+    FACTORY_REVIEWER_<NAME>_MODEL    model of a reviewer. A review counts as independent only when
+                                     its model is known and is not the one that wrote the code.
+    FACTORY_REVIEW_AUTHOR            models that wrote the code, separated by commas (review.sh sets it)
     FACTORY_REVIEW_TIMEOUT_SECONDS   time limit of each reviewer
 """
 
@@ -27,18 +29,27 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 AUTO_COUNT = 2
-# name: (program, command without write access, default model). "" is the default of the tool.
+# name: (program, command without write access, default model). Tools without a default model can
+# run models of several companies, so the settings must name one.
 KNOWN = {
     "claude": ("claude", 'claude -p --model "$REVIEW_MODEL" --tools Read,Grep,Glob --permission-mode dontAsk'
                " --safe-mode --strict-mcp-config --no-session-persistence", "sonnet"),
     "grok": ("grok", 'grok --prompt-file prompt.md -m "$REVIEW_MODEL" --tools read_file,grep,list_dir'
              " --disable-web-search --no-subagents --no-memory --permission-mode dontAsk", "grok-4.7"),
-    "antigravity": ("agy", 'agy --mode plan --sandbox ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} -p "$(cat prompt.md)"', ""),
+    "antigravity": ("agy", 'agy --mode plan --sandbox --model "$REVIEW_MODEL" -p "$(cat prompt.md)"', "gemini-4-neon-high"),
     "cursor": ("cursor-agent", "cursor-agent -p --mode ask --trust"
                ' ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
     "opencode": ("opencode", 'opencode run --agent plan ${REVIEW_MODEL:+--model "$REVIEW_MODEL"} "$(cat prompt.md)"', ""),
 }
 VERDICT_RE = re.compile(r"[*_`\s]*VERDICT:[*_`\s]*(approved?|changes needed)[*_`.\s]*", re.IGNORECASE)
+COMPANIES = (
+    ("anthropic", r"anthropic|claude|opus|sonnet|haiku|fable"), ("xai", r"xai|grok"), ("google", r"google|gemini|gemma"),
+    ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek"), ("mistral", r"mistral|codestral|devstral"),
+    ("meta", r"llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
+)
+# Words in a model name that do not make it a different model.
+PLAIN_WORDS = {"anthropic", "claude", "xai", "google", "openai", "low", "medium", "high", "xhigh", "max", "none", "fast",
+               "thinking", "latest", "preview", "default", "effort", "x", "ai"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -72,6 +83,35 @@ def chosen():
     return os.environ.get("FACTORY_REVIEWERS", "").replace(",", " ").split()
 
 
+def company(model):
+    """The company of a model, or its first word when the company is not in the list."""
+    name = model.lower()
+    for key, pattern in COMPANIES:
+        if re.search(pattern, name):
+            return key
+    return (re.findall(r"[a-z]+", name) or [""])[0]
+
+
+def same_model(one, other):
+    """True for the same model line. Versions do not count: they share most of their weaknesses."""
+    a, b = ({company(m)} | set(re.findall(r"[a-z]+", m.lower())) - PLAIN_WORDS for m in (one, other))
+    return a <= b or b <= a
+
+
+def authors():
+    names = [a.strip() for a in os.environ.get("FACTORY_REVIEW_AUTHOR", "").split(",") if re.search(r"[A-Za-z]", a)]
+    return names or sys.exit("ERROR: the model that wrote the code is not known")
+
+
+def independence(model):
+    """How far a reviewer's model is from the author: "company", "model", "same", or "unknown"."""
+    if not re.search(r"[A-Za-z]", model):
+        return "unknown"
+    if any(same_model(model, author) for author in authors()):
+        return "same"
+    return "model" if company(model) in map(company, authors()) else "company"
+
+
 def verdict(text):
     """Only the last line counts: a review can quote the verdict lines of the prompt."""
     lines = text.strip().splitlines()
@@ -93,6 +133,8 @@ def review(name, bundle, reviews, limit):
     found = command(name)
     if not found:
         return "failed: not installed, and no command is set"
+    if independence(found[1]) == "same":
+        return "failed: not started, because its model wrote the code"
     env = environment()
     env["REVIEW_MODEL"] = found[1]
     out, err = reviews / f"{name}.md", reviews / f"{name}.err"
@@ -137,7 +179,9 @@ def run(bundle, reviews):
         if not NAME_RE.fullmatch(name):
             sys.exit(f"ERROR: invalid reviewer name in FACTORY_REVIEWERS: '{name}' (use a-z, 0-9, and '-')")
     if not names:
-        names, auto = [n for n in KNOWN if command(n)], True
+        # Other companies first: models of one company are trained in a similar way.
+        distance = {n: independence(command(n)[1]) for n in KNOWN if command(n)}
+        names, auto = [n for wanted in ("company", "model") for n in distance if distance[n] == wanted], True
     results = {}
     while names:
         missing = AUTO_COUNT - sum(not r.startswith("failed") for r in results.values()) if auto else len(names)
@@ -149,37 +193,52 @@ def run(bundle, reviews):
             results.update(zip(batch, pool.map(lambda n: review(n, bundle, reviews, limit), batch)))
     if os.getppid() != parent:
         sys.exit("ERROR: review.sh was stopped, so this round does not count")
-    save(reviews, results)
+    save(reviews, {name: [result, independence((command(name) or ("", ""))[1])] for name, result in results.items()})
 
 
-def add(reviews, name, file):
+def add(reviews, name, model, file):
     if not NAME_RE.fullmatch(name):
         sys.exit(f"ERROR: invalid reviewer name: '{name}' (use a-z, 0-9, and '-')")
     text = Path(file).read_text(errors="replace")
     result = verdict(text)
     if not result:
         sys.exit('ERROR: the last line of the review must be "VERDICT: approve" or "VERDICT: changes needed"')
+    distance = independence(model)
+    if distance in ("same", "unknown"):
+        sys.exit(f"ERROR: this review does not count, because its model '{model}' " +
+                 ("wrote the code" if distance == "same" else "is not known"))
     results = load(reviews)
-    if not results.get(name, "failed").startswith("failed"):
+    if not results.get(name, ["failed"])[0].startswith("failed"):
         sys.exit(f"ERROR: {name} already has a result in this round; use another name")
     (Path(reviews) / f"{name}.md").write_text(text)
-    save(reviews, {**results, name: result})
+    save(reviews, {**results, name: [result, distance]})
 
 
 def counts(results):
-    values = list(results.values())
+    values = [result for result, _ in results.values()]
     return values.count("approve"), values.count("changes needed"), sum(v.startswith("failed") for v in values)
+
+
+def independent(results):
+    """The number of finished reviews by another model, and by a model of another company."""
+    done = [distance for result, distance in results.values() if not result.startswith("failed")]
+    return done.count("model") + done.count("company"), done.count("company")
 
 
 def summary(reviews):
     results = load(reviews)
-    for name, result in results.items():
+    for name, (result, _) in results.items():
         if not result.startswith("failed"):
             print(f"\n===== {name} =====\n{(Path(reviews) / f'{name}.md').read_text(errors='replace').strip()}")
     print()
-    for name, result in results.items():
-        print(f"REVIEWER {name}: {result}")
+    notes = {"company": "model of another company", "model": "other model of the same company", "same": "same model",
+             "unknown": "model not known, does not count as independent"}
+    for name, (result, distance) in results.items():
+        print(f"REVIEWER {name}: {result}" + ("" if result.startswith("failed") else f" ({notes[distance]})"))
     approved, changes, _ = counts(results)
+    if approved + changes and not independent(results)[0]:
+        print("RESULT: no review by another model than the author's")
+        return 3
     if changes:
         print("RESULT: changes needed")
         return 2
@@ -189,20 +248,26 @@ def summary(reviews):
 
 def headline(reviews):
     """The result for the pull request, without the names of the tools."""
-    approved, changes, failed = counts(load(reviews))
+    results = load(reviews)
+    approved, changes, failed = counts(results)
+    other, companies = independent(results)
     text = f"**Reviewers:** {approved} approved, {changes} asked for changes"
     print(text + (f", {failed} could not finish" if failed else ""))
+    print(f"**Independence:** {other} of {approved + changes} reviews by another model than the one that wrote the code,"
+          f" {companies} of them by a model of another company")
 
 
 def show():
     names = chosen()
     print("Selected: " + (" ".join(names) if names else f"the first {AUTO_COUNT} that work"))
     for name in dict.fromkeys(list(KNOWN) + names):
-        print(f"  {name}: " + ("available" if command(name) else "not installed, and no command is set"))
+        found = command(name)
+        model = setting(name, "MODEL") or f"unknown, set FACTORY_REVIEWER_{name.upper().replace('-', '_')}_MODEL"
+        print(f"  {name}: " + (f"available, model {found[1] or model}" if found else "not installed, and no command is set"))
 
 
 def main(argv):
-    actions = {"list": (show, 0), "run": (run, 2), "add": (add, 3), "summary": (summary, 1), "headline": (headline, 1)}
+    actions = {"list": (show, 0), "run": (run, 2), "add": (add, 4), "summary": (summary, 1), "headline": (headline, 1)}
     if len(argv) < 2 or argv[1] not in actions or len(argv) - 2 != actions[argv[1]][1]:
         print(__doc__, file=sys.stderr)
         return 1

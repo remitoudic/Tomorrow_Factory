@@ -14,8 +14,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
-CHANGES = {"up", "down", "create", "run", "start", "stop", "restart", "rm", "kill", "watch"}
+CHANGES = {"up", "down", "create", "run", "exec", "cp", "start", "stop", "restart", "pause", "unpause", "scale", "rm",
+           "kill", "watch", "wait"}
 # Global flags that take a separate value.
 DOCKER_VALUES = {"--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"}
 COMPOSE_VALUES = {"-f", "--file", "-p", "--project-name", "--profile", "--env-file", "--project-directory",
@@ -46,6 +48,16 @@ def shared_names(config, project):
                 yield f"name '{item['name']}' of {kind[:-1]} '{key}'"
 
 
+def project_name(flags):
+    name = os.environ.get("COMPOSE_PROJECT_NAME", "")
+    for i, flag in enumerate(flags):
+        if flag in ("-p", "--project-name"):
+            name = "".join(flags[i + 1:i + 2])
+        elif flag.startswith("--project-name="):
+            name = flag.split("=", 1)[1]
+    return name
+
+
 def refuse(lines):
     text = "".join(f"  {line}\n" for line in lines)
     with open(os.environ["FACTORY_GUARD_FILE"], "a", encoding="utf-8") as handle:
@@ -72,14 +84,29 @@ def main():
         rest = rest[1:]
     flags, rest = split_flags(rest, COMPOSE_VALUES)
     command += flags
-    if rest and rest[0] in CHANGES and not {"-h", "--help"} & set(rest):
+    if rest and rest[0] in CHANGES and rest[1:] not in (["-h"], ["--help"]):
+        if "-" in flags or "--file=-" in flags:
+            # Both calls need the Compose file that comes from the standard input.
+            with tempfile.TemporaryFile() as copy:
+                shutil.copyfileobj(sys.stdin.buffer, copy)
+                copy.seek(0)
+                os.dup2(copy.fileno(), 0)
+            stdin = None
+        else:
+            stdin = subprocess.DEVNULL
         # All profiles, because `down -v` also removes what inactive ones declare.
-        result = subprocess.run([*command, "--profile", "*", "config", "--format", "json"], env=env,
+        result = subprocess.run([*command, "--profile", "*", "config", "--format", "json"], env=env, stdin=stdin,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        if stdin is None:
+            os.lseek(0, 0, os.SEEK_SET)
+        project = os.environ["FACTORY_GUARD_PROJECT"]
         try:
-            found = list(shared_names(json.loads(result.stdout), os.environ["FACTORY_GUARD_PROJECT"]))
+            found = list(shared_names(json.loads(result.stdout), project))
         except (ValueError, AttributeError):
             found = ["the Compose configuration could not be read: " + (result.stderr.strip() or "is this Compose v2?")]
+            # Without a file, Compose finds the containers by the project name alone.
+            if "no configuration file provided" in result.stderr and project_name(flags) == project:
+                found = []
         if found:
             refuse(found)
     os.execve(real, [name, *args], env)

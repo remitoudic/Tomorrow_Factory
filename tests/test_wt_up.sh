@@ -75,6 +75,13 @@ for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
 done
 FACTORY_BACKEND_URL="http://localhost:8000" up 7 demo --worktree-only
 eq "fixed address with --worktree-only: only a warning" "$rc" 0
+FACTORY_STACK_UP_CMD="echo RAN" FACTORY_HEALTH_URL="http://localhost:8000/health?wt={BACKEND_PORT}" up 7
+ok "placeholder only in the path: fails" test "$rc" != 0
+has "placeholder only in the path: named" "$out" "FACTORY_HEALTH_URL has a fixed address"
+for cmd in "/usr/local/bin/docker compose down -v" "/usr/local/bin/docker --context x compose up" "/opt/docker-compose up -d"; do
+  FACTORY_STACK_UP_CMD="$cmd" up 7; ok "'$cmd': fails" test "$rc" != 0; has "'$cmd': refused" "$out" "calls Docker with a full path"
+done
+FACTORY_HEALTH_TIMEOUT_SECONDS=1 FACTORY_STACK_UP_CMD="ls infra/docker && echo; echo STARTED" up 7; hasnt "folder named docker: not refused" "$out" "full path"
 FACTORY_HEALTH_URL="localhost:{BACKEND_PORT}/health" up 7 --worktree-only
 eq "health address without http://: backend has no path" "$(val 7 BACKEND_URL)" "localhost:$(val 7 BACKEND_PORT)"
 
@@ -126,15 +133,27 @@ if [ -n "$REAL_DOCKER" ] && "$REAL_DOCKER" compose version >/dev/null 2>&1; then
   printf 'up:\n\t@docker compose -f dev.yml up -d\n' > "$TMP/a/wt-7/Makefile"
   FACTORY_STACK_UP_CMD="docker compose up -d" up 7; has "real Compose, own names: starts" "$out" "RAN compose up -d"
   for cmd in "COMPOSE_FILE=dev.yml docker compose up -d" "export COMPOSE_FILE=dev.yml; docker compose up -d" "cd sub && docker compose up -d" \
-    "docker --context default compose -f dev.yml up -d" 'docker compose -f ${DEV_FILE:-dev.yml} up -d' "make up" "COMPOSE_PROJECT_NAME=other docker compose up -d" "docker compose -p other up -d"; do
+    "docker --context default compose -f dev.yml up -d" 'docker compose -f ${DEV_FILE:-dev.yml} up -d' "make up" "COMPOSE_PROJECT_NAME=other docker compose up -d" "docker compose -p other up -d" \
+    "docker compose -p other run --rm a psql -h db" "docker compose -p other exec -T a dropdb app" "cat dev.yml | docker compose -f - up -d"; do
     FACTORY_STACK_UP_CMD="$cmd" up 7
     ok "'$cmd': fails" test "$rc" != 0
     has "'$cmd': refused" "$out" "refused a Compose command"; hasnt "'$cmd': starts nothing" "$out" "RAN"
   done
+  printf '#!/bin/bash\ncase "$*" in *" config "*) exec "%s" "$@" ;; *) echo "RAN $*"; cat ;; esac\n' "$REAL_DOCKER" > "$TMP/bin/docker"
+  FACTORY_STACK_UP_CMD="cat compose.yml | docker compose -f - up -d" up 7
+  has "Compose file from the standard input: still reaches the real call" "$out" "RAN compose -f - up -d
+services: {a: {image: x}}"
+  rm "$TMP/a/wt-7/compose.yml"
+  FACTORY_STACK_UP_CMD='docker compose -p "$COMPOSE_PROJECT_NAME" down </dev/null' up 7
+  has "no Compose file, own project: allowed" "$out" "RAN compose -p $(val 7 COMPOSE_PROJECT_NAME) down"
+  FACTORY_STACK_UP_CMD='docker compose -p other down' up 7; hasnt "no Compose file, other project: refused" "$out" "RAN"
 else
   echo "SKIP: real Compose cases, Docker Compose is not installed"
 fi
 rm -f "$TMP/bin/docker"
+FACTORY_STACK_UP_CMD="false; touch '$TMP/continued'" up 7
+ok "failing first step: fails" test "$rc" != 0
+ok "failing first step: the next step does not run" test ! -e "$TMP/continued"
 FACTORY_STACK_UP_CMD="" FACTORY_STACK_RESTART_CMD="echo RESTARTED" FACTORY_APP_URL="http://localhost:3000" up 7 --restart
 hasnt "--restart with a fixed address: starts nothing" "$out" "RESTARTED"
 FACTORY_HEALTH_URL="HTTP://localhost:{BACKEND_PORT}/health" up 7 --worktree-only

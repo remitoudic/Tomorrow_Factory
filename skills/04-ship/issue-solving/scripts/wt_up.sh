@@ -49,7 +49,10 @@ fi
 for setting in FACTORY_APP_URL FACTORY_BACKEND_URL FACTORY_HEALTH_URL; do
   value=""
   eval "value=\${$setting:-}"
-  case "$value" in
+  # Only the host and port count: a placeholder in the path does not separate worktrees.
+  host="${value#*://}"
+  host="${host%%[/?#]*}"
+  case "$host" in
     ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) continue ;;
   esac
   problem="$setting has a fixed address ($value), so all worktrees share it; use {APP_PORT} or {BACKEND_PORT}"
@@ -149,7 +152,11 @@ if [ -z "$START_CMD" ]; then
   say "READY $WT (FACTORY_STACK_UP_CMD is not set, so nothing was started)"
   exit 0
 fi
-run_stack "$WT" "$START_CMD" || die "the stack command failed: $START_CMD"
+set +e
+run_stack "$WT" "$START_CMD"
+rc=$?
+set -e
+[ "$rc" = 0 ] || die "the stack command failed: $START_CMD"
 
 TIMEOUT="${FACTORY_HEALTH_TIMEOUT_SECONDS:-120}"
 say "waiting up to ${TIMEOUT}s for $HEALTH_URL"

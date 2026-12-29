@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib.sh"
-new_repo "$TMP/a"; cd "$TMP/a/app"
+new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 "$SK/wt_up.sh" 9 demo --worktree-only >/dev/null
 JSON="$XDG_CACHE_HOME/code-factory-wt/9/e2e/results.json"; mkdir -p "$(dirname "$JSON")"
 

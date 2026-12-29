@@ -29,7 +29,7 @@ git -C "$TMP/r/app" branch -D feat/13-remote-only >/dev/null
 eq "find_branch remote origin/feat/<id>-" "$(find_branch "$TMP/r/app" 13)" "feat/13-remote-only"
 
 # fill_ports replaces both placeholders
-APP_PORT=20100 BACKEND_PORT=20101
+export APP_PORT=20100 BACKEND_PORT=20101
 eq "fill_ports substitutes ports" "$(fill_ports "http://127.0.0.1:{APP_PORT}->{BACKEND_PORT}")" "http://127.0.0.1:20100->20101"
 
 # restore_other_testing_files restores only unrelated issue testing files

@@ -88,6 +88,7 @@ use_worktree_env() {
   local env_file
   env_file="$(state_dir "$1")/env"
   if [ -f "$env_file" ]; then
+    # shellcheck disable=SC1090
     . "$env_file"
     export FACTORY_APP_URL="$BASE_URL" FACTORY_BACKEND_URL="$BACKEND_URL" FACTORY_HEALTH_URL="${HEALTH_URL:-}"
   fi

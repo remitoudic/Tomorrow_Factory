@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib.sh"
-new_repo "$TMP/a"; cd "$TMP/a/app"
+new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 "$SK/wt_up.sh" 9 demo --worktree-only >/dev/null
 run() { out="$("$SK/wt_test.sh" 9 "$@" 2>&1)"; rc=$?; }
 

@@ -91,6 +91,7 @@ mkdir -p "$SD"
 . "$SD/ports"
 
 for setting in FACTORY_APP_URL FACTORY_HEALTH_URL; do
+  value=""
   eval "value=\${$setting:-}"
   case "$value" in
     ""|*"{APP_PORT}"*|*"{BACKEND_PORT}"*) ;;

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib.sh"
-new_repo "$TMP/a"; cd "$TMP/a/app"
+new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
 STATE="$XDG_CACHE_HOME/code-factory-wt"
 export FACTORY_PORT_START=23000
 up() { out="$("$SK/wt_up.sh" "$@" 2>&1)"; rc=$?; }
+# shellcheck disable=SC1090
 val() { ( . "$STATE/$1/env"; eval "printf '%s' \"\$$2\"" ); }
 
 up 1 demo --worktree-only; up 2 demo --worktree-only
@@ -29,6 +30,7 @@ eq "backend address has no health path" "$(val 3 BACKEND_URL)" "http://127.0.0.1
 FACTORY_APP_URL="http://localhost:3000" up 3 --worktree-only
 has "fixed address: warning" "$out" "FACTORY_APP_URL has a fixed address"
 up 3 --worktree-only
+# shellcheck disable=SC2089,SC2090
 FACTORY_LINT_CMD='echo "url=$FACTORY_APP_URL"'; export FACTORY_LINT_CMD
 has "commands see the worktree's address" "$("$SK/wt_test.sh" 3 --lint)" "url=http://localhost:$(val 3 APP_PORT)/app"
 

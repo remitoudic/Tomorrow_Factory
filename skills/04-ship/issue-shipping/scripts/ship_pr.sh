@@ -71,7 +71,7 @@ say "Gates for $URL ($BR @ $(printf '%.8s' "$HEAD_SHA"))"
 # 1. Deliverables exist
 STATE="$("$SK/wt_state.sh" "$ID" --repo "$MAIN" 2>&1)"
 NEXT="$(printf '%s\n' "$STATE" | sed -n 's/^NEXT=//p' | tail -n 1)"
-if [ "$NEXT" = done ]; then ok "spec, report, and issue comment exist"; else gate STATE "wt_state.sh says NEXT=${NEXT:-?}"; fi
+if [ "$NEXT" = "done" ]; then ok "spec, report, and issue comment exist"; else gate STATE "wt_state.sh says NEXT=${NEXT:-?}"; fi
 
 # 2. PR state
 [ "$(field state)" = OPEN ] || gate PR "not open"

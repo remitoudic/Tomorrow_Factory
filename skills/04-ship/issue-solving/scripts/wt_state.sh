@@ -152,7 +152,7 @@ elif [ -z "$ACTIVE_PR" ]; then
 elif [ "$REPORT" = 0 ]; then
   if [ "$REPORT_LOCAL" = 1 ]; then NEXT=phase3-push; else NEXT=phase3; fi
 elif [ "$COMMENT" = 0 ]; then NEXT=phase3-post
-else NEXT=done
+else NEXT="done"
 fi
 
 if [ "$ISSUE_STATE" = "CLOSED" ]; then

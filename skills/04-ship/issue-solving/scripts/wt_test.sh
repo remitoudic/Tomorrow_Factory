@@ -32,10 +32,9 @@ wt_init "$REPO_ARG"
 
 WT="$(wt_dir "$ID")"
 [ -d "$WT" ] || die "worktree not found: $WT"
-SD="$(state_dir "$ID")"
 use_worktree_env "$ID"
 
-cd "$WT"
+cd "$WT" || exit 1
 RAN=0 SKIPPED=""
 # run_check <name> <setting> <command>
 run_check() {

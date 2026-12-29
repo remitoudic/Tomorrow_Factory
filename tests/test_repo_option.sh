@@ -5,7 +5,7 @@ new_repo "$TMP/a"; new_repo "$TMP/b"
 git -C "$B" checkout -q -b develop; commit "$B" dev; git -C "$B" push -q origin develop
 echo 'FACTORY_DEFAULT_BRANCH="main"' > "$A/factory.config.env"
 printf 'FACTORY_DEFAULT_BRANCH="develop"\nFACTORY_LINT_CMD="pwd"\nFACTORY_E2E_CMD="pwd; false"\n' > "$B/factory.config.env"
-cd "$A"
+cd "$A" || exit 1
 
 out="$("$SK/wt_state.sh" 1 --repo "$B")"
 has "wt_state: uses B" "$out" "repo:      $B"

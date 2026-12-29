@@ -42,6 +42,13 @@ git -C "$WT" add -A
 git -C "$WT" commit -qm "feat(demo): implement issue 9"
 git -C "$WT" push -q -u origin feat/9-demo
 
+# review <author association> <result> [<commit>]: a review comment for the current code.
+review() {
+  local commit="${3:-$(git -C "$WT" rev-parse HEAD)}"
+  printf '{"authorAssociation":"%s","viewerDidAuthor":false,"body":"<!-- factory-review commit=%s result=%s -->\\nok"}' "$1" "$commit" "$2"
+}
+comments() { jq ".comments = [$1]" "$TMP/gh/pr-view.json" > "$TMP/gh/pr-view.tmp" && mv "$TMP/gh/pr-view.tmp" "$TMP/gh/pr-view.json"; }
+
 write_gh_ok() {
   local sha
   sha="$(git -C "$WT" rev-parse HEAD)"
@@ -68,6 +75,7 @@ EOF
 }
 EOF
   echo '[]' > "$TMP/gh/run-list.json"
+  comments "$(review OWNER approved)"
 }
 
 run_dry() {
@@ -94,6 +102,21 @@ jq '.reviewDecision = "CHANGES_REQUESTED"' "$TMP/gh/pr-view.json" > "$TMP/gh/pr-
 run_dry
 eq "REVIEW fails: exit 1" "$rc" 1
 has "REVIEW fails: named" "$out" "FAIL  REVIEW:"
+
+MAINSHA="$(git -C "$APP" rev-parse main)"
+# 3b. The independent review must cover the current code
+blocked() { run_dry; eq "$1: exit 1" "$rc" 1; has "$1: named" "$out" "FAIL  REVIEW: $2"; has "$1: resume step" "$out" "NEXT=phase2-review"; }
+write_gh_ok; comments ""; blocked "no review" "no independent review on the PR"
+comments "$(review NONE approved),$(review CONTRIBUTOR approved)"; blocked "review of a stranger" "no independent review on the PR"
+comments "$(review OWNER approved $MAINSHA)"; blocked "review of other code" "the code changed after the independent review"
+comments "$(review OWNER maybe)"; blocked "unknown result" "no independent review on the PR"
+comments "$(review OWNER approved),$(review OWNER rejected)"; blocked "withdrawn approval" "the independent review asks for changes"
+comments "$(review OWNER rejected),$(review OWNER approved)"; run_dry; eq "approved after a rejection: exit 0" "$rc" 0
+comments '{"authorAssociation":"OWNER","body":"I quote: <!-- factory-review commit=0 result=approved -->"}'; blocked "quoted marker" "no independent review on the PR"
+comments "$(review OWNER approved $MAINSHA),$(review COLLABORATOR accepted),$(review NONE approved $MAINSHA)"; run_dry
+eq "newer review with accepted remarks: exit 0" "$rc" 0; has "newer review with accepted remarks: shown" "$out" "open remarks accepted on the PR"
+comments '{"authorAssociation":"OWNER","body":"before"},'"$(review OWNER approved)"',{"authorAssociation":"OWNER","body":"Phase 2 Complete"}'; run_dry; eq "between ordinary comments: exit 0" "$rc" 0
+comments '{"authorAssociation":"NONE","viewerDidAuthor":true,"body":"'"$(review X approved | jq -r .body | head -1)"'"}'; run_dry; eq "own comment: exit 0" "$rc" 0
 
 # 4. WORKTREE fails when untracked file exists
 write_gh_ok
@@ -179,6 +202,16 @@ eq "check fails after the gate: exit 1" "$rc" 1
 has "check fails after the gate: the gate had passed" "$out" "ok    CI checks green"
 ok "check fails after the gate: not merged" test ! -f "$TMP/merged"
 rm "$TMP/fail-late"; write_gh_ok
+cp "$TMP/bin/gh" "$TMP/bin/gh-late"; rm -f "$TMP/read-once"
+cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+case "\$*" in *"json comments"*"factory-review"*) [ ! -f "$TMP/review-read" ] || jq '.comments[0].body |= sub("approved"; "rejected")' "$TMP/gh/pr-view.json" > "$TMP/w" && [ ! -f "$TMP/review-read" ] || cp "$TMP/w" "$TMP/gh/pr-view.json" ;;
+  *statusCheckRollup*) touch "$TMP/review-read" ;; esac
+exec "$TMP/bin/gh-late" "\$@"
+GH
+chmod +x "$TMP/bin/gh"; out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
+eq "review withdrawn after the gate: exit 1" "$rc" 1; has "review withdrawn after the gate: named" "$out" "the independent review changed"; ok "review withdrawn after the gate: not merged" test ! -f "$TMP/merged"
+mv "$TMP/bin/gh-late" "$TMP/bin/gh"; write_gh_ok
 out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
 eq "all green: exit 0" "$rc" 0
 has "all green: merges the checked commit" "$(cat "$TMP/merged" 2>/dev/null)" "--squash --match-head-commit $(git -C "$WT" rev-parse HEAD)"

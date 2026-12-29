@@ -202,6 +202,57 @@ find_branch() {
   done
 }
 
+# review_base <repo>: the branch that a change is compared with.
+review_base() {
+  if git -C "$1" rev-parse -q --verify "refs/remotes/origin/$FACTORY_DEFAULT_BRANCH" >/dev/null; then
+    printf 'refs/remotes/origin/%s' "$FACTORY_DEFAULT_BRANCH"
+  else
+    printf 'refs/heads/%s' "$FACTORY_DEFAULT_BRANCH"
+  fi
+}
+
+# review_diff <repo> <from> <to> <id> [git diff options]: the differences that a review covers,
+# which are all except the files of the issue's own test report.
+review_diff() {
+  local repo="$1" from="$2" to="$3" dir=":(exclude,glob)docs/testing/issue_$4_manual_checks"
+  shift 4
+  git -C "$repo" diff --no-ext-diff --no-textconv --no-color --ignore-submodules=none "$@" "$from" "$to" -- . \
+    "$dir/report.md" "$dir/bericht.md" "$dir/*.pdf" "$dir/*.png"
+}
+
+# review_covers <repo> <reviewed commit> <commit> <id>: true when the commit has the code that
+# was reviewed. After a rebase, the reviewed change is replayed on the new base, and the result
+# must be the same. That needs git 2.40; with an older git, a rebase needs a new review.
+review_covers() {
+  local base old_base new_base tree
+  git -C "$1" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$1" fetch -q origin "$2" 2>/dev/null || return 1
+  base="$(review_base "$1")"
+  old_base="$(git -C "$1" merge-base "$base" "$2" 2>/dev/null)" || return 1
+  new_base="$(git -C "$1" merge-base "$base" "$3" 2>/dev/null)" || return 1
+  tree="$2"
+  if [ "$old_base" != "$new_base" ]; then
+    tree="$(git -C "$1" merge-tree --write-tree --merge-base="$old_base" "$new_base" "$2" 2>/dev/null)" || return 1
+  fi
+  review_diff "$1" "$tree" "$3" "$4" --quiet 2>/dev/null
+}
+
+# review_status <repo> <pr> <commit> <id>: the newest posted review of this code: approved,
+# accepted (with open remarks), or rejected. Otherwise outdated, missing, or unknown. Anyone can
+# comment on a public pull request, so only people with access to the repository count.
+review_status() {
+  local list reviewed result status=missing
+  list="$(cd "$1" && gh pr view "$2" --json comments -q '[.comments[]? | select(.viewerDidAuthor or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body | capture("^<!-- factory-review commit=(?<c>[0-9a-f]{40,64}) result=(?<r>approved|accepted|rejected) -->")] | reverse | .[] | .c + " " + .r' 2>/dev/null)" \
+    || { printf unknown; return 0; }
+  while read -r reviewed result; do
+    [ -n "$reviewed" ] || continue
+    if review_covers "$1" "$reviewed" "$3" "$4"; then status="$result"; break; fi
+    status=outdated
+  done <<EOF
+$list
+EOF
+  printf '%s' "$status"
+}
+
 restore_other_testing_files() {
   local wt="$1" id="$2" num f
   num="$(issue_num "$id")"

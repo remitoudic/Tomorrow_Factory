@@ -146,6 +146,7 @@ class SkillReferencesIntegrationTest(unittest.TestCase):
                 "wt-preflight",
                 "post-report",
                 "ship-pr",
+                "review",
                 "e2e-worktree",
                 "build-pdf",
                 "fetch-todo",

@@ -12,7 +12,7 @@ Every stage consumes a well-defined input artifact from the previous stage and e
 |---|---|---|---|
 | **01-intake** | Raw idea, bug log, or GitHub Project `TODO` ticket | Stress-test requirements (`grilling`), enforce acceptance criteria (`create-issue-gate`), and write a structured 4-section specification | Acceptance-ready GitHub issue + `docs/features/<id>-<slug>.md` on a feature branch |
 | **02-build** | Feature spec (`docs/features/<id>-<slug>.md`) | Provision an isolated git worktree + dedicated runtime stack, implement code + unit/integration tests, and clean up merged worktrees (`clean-wt`) | Tested feature branch + Pull Request (plus clean teardown post-merge) |
-| **03-verify** | Feature branch / Pull Request + running worktree stack | Run static checks & lint (`no-mistakes`), capture Playwright visual verification (`issue-testing`), and execute self-healing E2E suites (`run-e2e-local`, `run-e2e-remote`) | Green CI checks, E2E test report, and visual proof attached to issue/PR |
+| **03-verify** | Feature branch / Pull Request + running worktree stack | Run static checks & lint (`no-mistakes`), have the change reviewed by independent AI tools (`issue-review`), capture Playwright visual verification (`issue-testing`), and execute self-healing E2E suites (`run-e2e-local`, `run-e2e-remote`) | Green CI checks, review result on the PR, E2E test report, and visual proof attached to issue/PR |
 | **04-ship** | Verified PR + visual/test evidence | Orchestrate Phases 01–03 end-to-end (`issue-solving`), enforce merge gates, squash-merge, and monitor deployment (`issue-shipping`) | Merged PR, live deployment verification, and worktree cleanup |
 
 ---
@@ -49,7 +49,7 @@ The outer closed-loop factory shell will attach to the four core stages at these
 ```mermaid
 flowchart LR
     S1["01-intake"] --> S2["02-build"]
-    S2 --> G1["TODO-01 & 02: Security + Adversarial Review"]
+    S2 --> G1["TODO-01: Security Gate"]
     G1 --> S3["03-verify"]
     S3 --> S4["04-ship"]
     S4 --> O1["TODO-04: Post-Deploy Observability & Rollback"]
@@ -61,7 +61,7 @@ flowchart LR
 |---|---|---|
 | Pre-repository setup | `TODO/03-repo-onboarding-and-ci-bootstrap.md` | Auto-generates `factory.config.env` and baseline CI workflows for new repos |
 | Between Build & Verify | `TODO/01-security-and-secrets-gate.md` | SAST, dependency/license audit, and secret scanning gate |
-| Between Build & Verify | `TODO/02-adversarial-code-review-gate.md` | Independent diff review agent before PR merge approval |
+| Between Build & Verify | `TODO/02-adversarial-code-review-gate.md` | Partly built as `issue-review`, which `ship_pr.sh` requires before a merge. Still planned: a check for weakened tests |
 | Across concurrent runs | `TODO/07-multi-agent-swarm-scheduler.md` | Concurrency caps, conflict detection, and merge-queue scheduling |
 | Post-Ship | `TODO/04-post-deploy-observability-and-rollback.md` | Monitors error rates/health post-deploy and triggers rollback or bug issues |
 | Continuous Improvement | `TODO/05-factory-metrics-cost-and-evals.md` | Tracks cycle time, token cost per PR, and skill regression evals |

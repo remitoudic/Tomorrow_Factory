@@ -2,7 +2,7 @@
 
 **The factory can already take a request from plan to release. This page lists the eight parts that are still missing, why each one matters, and the order we plan to build them in.**
 
-Nothing on this list is built yet. New to the project? Start with the [main page](../README.md), which explains how the factory works.
+Only a part of item 2 is built. New to the project? Start with the [main page](../README.md), which explains how the factory works.
 
 ---
 
@@ -46,7 +46,7 @@ flowchart LR
 | Planned part | The problem today | What it will do |
 |---|---|---|
 | **1. [Security check](./01-security-and-secrets-gate.md)** | Changes are not automatically checked for security problems. | Stop a change that exposes a password or contains a serious security weakness |
-| **2. [Independent review](./02-adversarial-code-review-gate.md)** | The same AI often writes the work and judges it, so it can miss its own mistakes. | Have a second AI compare the work with the plan and block it if something is wrong |
+| **2. [Independent review](./02-adversarial-code-review-gate.md)** | ✅ Other AI tools now review each change. Nothing checks automatically that tests were not weakened. | Stop a change that skips, deletes, or empties tests |
 | **3. [Easier project setup](./03-repo-onboarding-and-ci-bootstrap.md)** | A developer has to prepare each new project by hand. | Look at the project and prepare most of the setup automatically |
 
 ### Phase 2: Watch releases and measure results
@@ -75,7 +75,7 @@ Each file in this folder is a full specification in the four-section `issue-desc
 | ID | Priority | Where it fits in the pipeline | Planned skill |
 |---|---|---|---|
 | [`TODO-01`](./01-security-and-secrets-gate.md) | `P0` | `03-verify` (pre-PR and pre-merge) | `security-gate` |
-| [`TODO-02`](./02-adversarial-code-review-gate.md) | `P0` | `03-verify` (pre-merge) | `adversarial-review` |
+| [`TODO-02`](./02-adversarial-code-review-gate.md) | `P0` | `03-verify` (pre-merge) | `issue-review` (built, test check open) |
 | [`TODO-03`](./03-repo-onboarding-and-ci-bootstrap.md) | `P0` | Before `01-intake` | `repo-bootstrap` |
 | [`TODO-04`](./04-post-deploy-observability-and-rollback.md) | `P1` | After `04-ship` | `deploy-observer` |
 | [`TODO-05`](./05-factory-metrics-cost-and-evals.md) | `P1` | Telemetry across all stages | `factory-evals` |

@@ -4,7 +4,7 @@
 #
 #   wt_state.sh <issue-id> [--repo <path>]
 #
-# Last line: NEXT=<phase1|phase2-implement|phase2-pr|phase3|phase3-push|phase3-post|done>
+# Last line: NEXT=<phase1|phase2-implement|phase2-pr|phase2-review|phase3|phase3-push|phase3-post|done>
 set -uo pipefail
 . "$(dirname "$0")/wt_lib.sh"
 
@@ -60,7 +60,7 @@ SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
 BASE_REF="origin/${FACTORY_DEFAULT_BRANCH}"
 git rev-parse -q --verify "$BASE_REF" >/dev/null 2>&1 || BASE_REF="${FACTORY_DEFAULT_BRANCH}"
 
-SPEC="" AHEAD=0 DIRTY=0 HAS_CODE=0 E2E_SPEC="" ACTIVE_PR="" PRSTATE="" PRDISPLAY="" REPORT=0 REPORT_LOCAL=0 COMMENT=0
+SPEC="" AHEAD=0 DIRTY=0 HAS_CODE=0 E2E_SPEC="" ACTIVE_PR="" PRSTATE="" PRDISPLAY="" REPORT=0 REPORT_LOCAL=0 COMMENT=0 REVIEW=""
 if [ -n "$BR" ]; then
   REF="$BR"
   git rev-parse -q --verify "$BR" >/dev/null 2>&1 || REF="origin/$BR"
@@ -109,6 +109,7 @@ EOF
     if [ "${PRSTATE:-}" = "OPEN" ] && [ -n "$ACTIVE_PR" ]; then
       MERGEABLE="$(gh pr view "$ACTIVE_PR" --json mergeable -q .mergeable 2>/dev/null || true)"
       [ -n "$MERGEABLE" ] && PRDISPLAY="$PRDISPLAY [$MERGEABLE]"
+      REVIEW="$(review_status "$MAIN" "$ACTIVE_PR" "$REF" "$ID")"
     fi
   fi
 fi
@@ -138,6 +139,7 @@ say "spec:      ${SPEC:-missing}"
 say "commits:   $AHEAD ahead of $BASE_REF$([ "$DIRTY" = 1 ] && echo ', uncommitted changes in worktree')"
 say "e2e:       ${E2E_SPEC:-missing}"
 say "PR:        ${PRDISPLAY:-none}"
+[ -z "$REVIEW" ] || say "review:    $REVIEW"
 if [ "$REPORT" = 1 ]; then
   say "report:    committed (report.md + pdf on origin)"
 elif [ "$REPORT_LOCAL" = 1 ]; then
@@ -150,6 +152,7 @@ say "comment:   $([ "$COMMENT" = 1 ] && echo posted || echo missing)"
 if [ -z "$SPEC" ]; then NEXT=phase1
 elif [ -z "$ACTIVE_PR" ]; then
   if [ "$HAS_CODE" = 0 ]; then NEXT=phase2-implement; else NEXT=phase2-pr; fi
+elif [ -n "$REVIEW" ] && [ "$REVIEW" != approved ] && [ "$REVIEW" != accepted ]; then NEXT=phase2-review
 elif [ "$REPORT" = 0 ]; then
   if [ "$REPORT_LOCAL" = 1 ]; then NEXT=phase3-push; else NEXT=phase3; fi
 elif [ "$COMMENT" = 0 ]; then NEXT=phase3-post

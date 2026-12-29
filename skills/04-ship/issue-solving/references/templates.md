@@ -35,6 +35,7 @@ Post these updates at each phase transition.
 - **Preflight:** `wt_preflight.sh` OK
 - **Pull Request:** [#<pr-number>](<pr-url>)
 - **Mergeability:** `MERGEABLE`
+- **Independent Review:** <N> reviewers, <N> rounds, <N> findings fixed, <open remarks or "nothing open">
 - **Next Step:** Starting Phase 3
 ```
 

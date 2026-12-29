@@ -81,6 +81,15 @@ if [ "$NEXT" = "done" ]; then ok "spec, report, and issue comment exist"; else g
 [ "$(field isDraft)" = false ] || gate PR "is a draft"
 [ "$(field baseRefName)" = "$DEF_BRANCH" ] || gate PR "base is not $DEF_BRANCH"
 if [ "$(field reviewDecision)" = CHANGES_REQUESTED ]; then gate REVIEW "changes requested"; else ok "no changes requested"; fi
+# The review must cover the code of the PR head, see review.sh of /issue-review.
+case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+  approved) ok "independent review approved" ;;
+  accepted) ok "independent review finished, open remarks accepted on the PR" ;;
+  rejected) gate REVIEW "the independent review asks for changes" ;;
+  outdated) gate REVIEW "the code changed after the independent review; run: factory review $ID" ;;
+  missing) gate REVIEW "no independent review on the PR; run: factory review $ID" ;;
+  *) gate REVIEW "could not read the independent review" ;;
+esac
 
 # 3. Worktree matches PR head & branch is up to date
 WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}')"
@@ -185,6 +194,11 @@ if [ "$DRY" = 1 ]; then say "ALL GATES PASS (dry run, nothing merged)"; exit 0; 
 # A check may have started or failed while the other gates ran.
 read_ci
 [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
+# The review may have been withdrawn.
+case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+  approved|accepted) ;;
+  *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
+esac
 gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
 RC=$?
 [ "$(field state)" = MERGED ] || { say "NOT MERGED (gh exit $RC)"; exit 1; }

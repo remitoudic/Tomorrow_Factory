@@ -31,6 +31,7 @@ e2e-worktree
 fetch-todo
 path
 post-report
+review
 ship-pr
 sync-skills
 verify-sanitized
@@ -55,6 +56,7 @@ Subcommands:
   wt-e2e           Run E2E tests and classify failures
   wt-env           Print the path of a worktree's env file
   wt-preflight     Run pre-commit / pre-PR hygiene checks
+  review           Let other AI tools review the change of an issue
   post-report      Post manual verification report and screenshots to GitHub
   check-failures   Split Playwright JSON results into KNOWN vs NEW
   ship-pr          Run merge gates, squash-merge PR, and watch deployment
@@ -119,6 +121,9 @@ case "$cmd" in
     ;;
   post-report)
     exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/post_report.sh" "$@"
+    ;;
+  review)
+    exec "$FACTORY_ROOT/skills/03-verify/issue-review/scripts/review.sh" "$@"
     ;;
   check-failures)
     exec python3 "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/check_failures.py" "$@"

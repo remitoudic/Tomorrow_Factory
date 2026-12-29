@@ -3,7 +3,7 @@
 export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 . "$(dirname "$0")/lib.sh"
 new_repo "$TMP/a"; cd "$TMP/a/app" || exit 1
-STATE="$XDG_CACHE_HOME/code-factory-wt"
+STATE="$(state_of "$PWD")"
 export FACTORY_PORT_START=23000
 up() { out="$("$SK/wt_up.sh" "$@" 2>&1)"; rc=$?; }
 # shellcheck disable=SC1090

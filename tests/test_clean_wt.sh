@@ -102,7 +102,7 @@ rm "$TMP/bin/docker"
 # It calls the real wt_down.sh first, like a configured project.
 down() { printf '#!/bin/bash\n"%s" "$@" >/dev/null\n%s\n' "$SK/wt_down.sh" "$1" > "$TMP/down.sh"; chmod +x "$TMP/down.sh"; }
 export FACTORY_WT_DOWN_SCRIPT="$TMP/down.sh" FACTORY_STACK_DOWN_CMD="touch '$TMP/stopped'"
-STATE="$XDG_CACHE_HOME/code-factory-wt/6"; mkdir -p "$STATE"
+STATE="$(state_of "$PWD")/6"; mkdir -p "$STATE"
 apply6() { rm -f "$TMP/stopped"; out="$(FAKE_GH_OUT="$(merged "$(sha 6)")" "$CLEAN" --apply 6 2>&1)"; rc=$?; }
 kept6() { test -d "$TMP/a/wt-6" -a -n "$(git branch --list feat/6-demo)" -a -d "$STATE"; }
 down "echo x > '$TMP/a/wt-6/late.py'"; apply6

@@ -58,6 +58,8 @@ else
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
     export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
     export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
+    # Like factory_state_dir in factory_env.sh.
+    export FACTORY_REPO_STATE="$FACTORY_STATE_ROOT/$(printf '%s' "$(basename "$r")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')-$(printf '%s' "$r" | cksum | cut -d ' ' -f 1)"
   }
 fi
 
@@ -343,8 +345,8 @@ done <<EOF
 $(printf '%s\n' "$WT_PARENT"/"${FACTORY_WORKTREE_PREFIX}"-*; git -C "$MAIN_DIR" worktree list --porcelain | sed -n 's/^worktree //p')
 EOF
 
-if [ -d "$FACTORY_STATE_ROOT" ]; then
-  for cache_entry in "$FACTORY_STATE_ROOT"/*; do
+if [ -d "$FACTORY_REPO_STATE" ]; then
+  for cache_entry in "$FACTORY_REPO_STATE"/*; do
     [ -e "$cache_entry" ] || continue
     base="$(basename "$cache_entry")"
     case "$base" in .* ) continue ;; esac
@@ -408,8 +410,8 @@ done <<EOF
 $REMOVE_META
 EOF
 
-if [ -d "$FACTORY_STATE_ROOT" ]; then
-  for cache_entry in "$FACTORY_STATE_ROOT"/*; do
+if [ -d "$FACTORY_REPO_STATE" ]; then
+  for cache_entry in "$FACTORY_REPO_STATE"/*; do
     [ -e "$cache_entry" ] || continue
     base="$(basename "$cache_entry")"
     case "$base" in .* ) continue ;; esac

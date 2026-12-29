@@ -34,7 +34,7 @@ git add -A; git commit -qm compose; git push -q origin main
 grep -E '^FACTORY_(STACK|DB|APP|BACKEND|HEALTH)_' "$ROOT/factory.config.example.env" | grep -v TEST > factory.config.env
 export FACTORY_PORT_START=24000
 trap '"$SK/wt_down.sh" 1 >/dev/null 2>&1; "$SK/wt_down.sh" 2 >/dev/null 2>&1; rm -rf "$TMP"' EXIT
-STATE="$XDG_CACHE_HOME/code-factory-wt"
+STATE="$(state_of "$PWD")"
 # shellcheck disable=SC1090
 url() { ( . "$STATE/$1/env"; eval "printf '%s' \"\$$2\"" ); }
 get() { curl -fsS --max-time 5 "$1" 2>/dev/null; }

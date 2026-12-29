@@ -76,4 +76,19 @@ state_out="$("$SK/wt_state.sh" 1 --repo "$TMP/r/app" 2>&1)"
 has "wt_state commits line uses origin/main" "$state_out" "ahead of origin/main"
 hasnt "wt_state has no comment or quotes" "$state_out" "# base"
 
+
+# The state folder of a repository.
+new_repo "$TMP/one"; new_repo "$TMP/two"; mkdir "$TMP/one/app/sub"
+git -C "$TMP/one/app" worktree add -q -b wt "$TMP/one/wt-1"
+key() { (. "$ROOT/scripts/factory_env.sh"; factory_load_env "$1"; printf '%s' "$FACTORY_REPO_STATE"); }
+one="$(key "$TMP/one/app")"
+ok "same folder name elsewhere: another state folder" test "$one" != "$(key "$TMP/two/app")"
+eq "state folder starts with the repository name" "${one%-*}" "$XDG_CACHE_HOME/code-factory-wt/app"
+eq "worktree: same state folder" "$(key "$TMP/one/wt-1")" "$one"
+eq "subfolder: same state folder" "$(key "$TMP/one/app/sub")" "$one"
+eq "another FACTORY_STATE_ROOT is used" "$(FACTORY_STATE_ROOT="$TMP/s" key "$TMP/one/app")" "$TMP/s/$(basename "$one")"
+mv "$TMP/two/app" "$TMP/two/.my app"
+eq "special characters in the name are replaced" "$(basename "$(key "$TMP/two/.my app")" | sed 's/-[0-9]*$//')" "-my-app"
+mkdir "$TMP/alone"; cp -R "$ROOT/skills" "$TMP/alone/"
+eq "skills without factory_env.sh: same state folder" "$(. "$TMP/alone/skills/04-ship/issue-solving/scripts/wt_lib.sh"; wt_init "$TMP/two/.my app"; echo "$STATE_ROOT")" "$(key "$TMP/two/.my app")"
 finish

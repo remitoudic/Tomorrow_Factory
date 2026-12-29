@@ -36,6 +36,7 @@ sync-skills
 verify-sanitized
 wt-down
 wt-e2e
+wt-env
 wt-preflight
 wt-state
 wt-test
@@ -52,6 +53,7 @@ Subcommands:
   wt-state         Report progress for an issue
   wt-test          Run lint/backend/frontend tests in an issue worktree
   wt-e2e           Run E2E tests and classify failures
+  wt-env           Print the path of a worktree's env file
   wt-preflight     Run pre-commit / pre-PR hygiene checks
   post-report      Post manual verification report and screenshots to GitHub
   check-failures   Split Playwright JSON results into KNOWN vs NEW
@@ -108,6 +110,9 @@ case "$cmd" in
     ;;
   wt-e2e)
     exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_e2e.sh" "$@"
+    ;;
+  wt-env)
+    exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_env.sh" "$@"
     ;;
   wt-preflight)
     exec "$FACTORY_ROOT/skills/04-ship/issue-solving/scripts/wt_preflight.sh" "$@"

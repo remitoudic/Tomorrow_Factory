@@ -13,7 +13,7 @@ description: >-
 
 Run the **Manual testing** steps from `${FACTORY_SPEC_DIR:-docs/features}/<id>-<slug>.md` against the issue worktree's isolated stack started via `factory wt-up <id>`.
 
-Source the worktree environment file (`source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"`) before running scripts so `BASE_URL`, `BACKEND_URL`, and `WT_LOG_DIR` are populated. Never run manual test mutations against production.
+Source the worktree environment file (`source "$(factory wt-env <id>)"`) before running scripts so `BASE_URL`, `BACKEND_URL`, and `WT_LOG_DIR` are populated. Never run manual test mutations against production.
 
 ## 1. Read the Manual Steps
 

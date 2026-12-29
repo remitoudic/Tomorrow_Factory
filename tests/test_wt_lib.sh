@@ -11,7 +11,7 @@ eq "issue_num extracts digits from suffix" "$(issue_num 16b)" "16"
 eq "issue_num non-numeric fallback" "$(issue_num abc)" "0"
 
 eq "wt_dir formats worktree path" "$(wt_dir 16)" "$TMP/r/wt-16"
-eq "state_dir formats state path" "$(state_dir 16)" "$TMP/cache/code-factory-wt/16"
+eq "state_dir formats state path" "$(state_dir 16)" "$FACTORY_REPO_STATE/16"
 
 # find_branch matches local feat/, fix/, fix/issue-, and remote origin/ prefixes
 git -C "$TMP/r/app" branch feat/10-alpha

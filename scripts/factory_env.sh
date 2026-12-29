@@ -37,6 +37,14 @@ factory_main_checkout() {
   esac
 }
 
+# factory_state_dir <main checkout>: the state folder of this repository. The name has a
+# checksum of the path, because two repositories can have the same folder name.
+factory_state_dir() {
+  local name
+  name="$(printf '%s' "$(basename "$1")" | LC_ALL=C tr -c 'A-Za-z0-9_-' '-')"
+  printf '%s/%s-%s\n' "$FACTORY_STATE_ROOT" "$name" "$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)"
+}
+
 factory_resolve_main_repo() {
   local dir="${FACTORY_MAIN_REPO:-}"
   { [ -n "$dir" ] && [ -d "$dir" ]; } || dir="."
@@ -144,5 +152,7 @@ factory_load_env() {
   export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
   export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"
   export FACTORY_STATE_ROOT="${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}"
+  FACTORY_REPO_STATE="$(factory_state_dir "$FACTORY_MAIN_REPO")"
+  export FACTORY_REPO_STATE
   export FACTORY_REPORT_LOCALE="${FACTORY_REPORT_LOCALE:-en}"
 }

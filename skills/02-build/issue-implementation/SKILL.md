@@ -34,7 +34,7 @@ The branch is `feat/<id>-<short-title>` (or `fix/<id>-<short-title>` for `type: 
 - Create the worktree and its isolated stack in one step using the factory worktree helper:
   ```bash
   factory wt-up <id> <short-title> [--prefix fix]
-  source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
+  source "$(factory wt-env <id>)"
   ```
   `wt_up.sh` provisions an isolated git worktree, reserves free ports for it, starts the stack in its own Compose project, and prints `READY` once the app responds. A restart keeps the same ports.
 

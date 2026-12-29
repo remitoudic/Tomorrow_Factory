@@ -49,14 +49,14 @@ Every task runs in `${FACTORY_WORKTREE_ROOT:-..}/${FACTORY_WORKTREE_PREFIX:-wt}-
 ```bash
 factory wt-up <id> <short-title> --worktree-only [--prefix fix]   # Phase 1
 factory wt-up <id> [<short-title>] [--prefix fix]                # Phase 2+
-source "${FACTORY_STATE_ROOT:-${XDG_CACHE_HOME:-$HOME/.cache}/code-factory-wt}/<id>/env"
+source "$(factory wt-env <id>)"
 ```
 
 - `--worktree-only`: creates/reuses the worktree and symlinks `node_modules` if present without starting services.
 - `--restart`: restarts the worktree stack after backend/worker edits.
 - `--reset-db`: runs `FACTORY_DB_RESET_CMD`, which deletes the worktree's data, and starts the stack again.
 - Ports are reserved per worktree and kept across restarts. Always use `$BASE_URL` and `$BACKEND_URL` from the `env` file, never a fixed address. The file also sets `COMPOSE_PROJECT_NAME`, so `docker compose` commands reach only this worktree's stack. Unset `APP_PORT`, `BACKEND_PORT`, and `COMPOSE_PROJECT_NAME` before you run commands in the main checkout.
-- `factory wt-down <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also drops `${FACTORY_STATE_ROOT}/<id>`).
+- `factory wt-down <id>`: stops the worktree stack and restores any other-issue `docs/testing/` files modified during E2E runs (`--purge` also deletes the worktree's state folder).
 
 ## Phase 1: Description (`/issue-description`)
 

@@ -5,7 +5,7 @@ type: feature
 
 ## 1. Problem
 
-- **What is wrong.** `Remus007_Code_Factory` operates reactively on user-filed issues and failing E2E runs (`run-e2e-local`, `run-e2e-remote`), but has no proactive maintenance loop to keep dependencies patched, remove dead code or stale `known_failures.txt` rules, sync drifted docs, or file targeted cleanup tickets.
+- **What is wrong.** Tomorrow Factory operates reactively on user-filed issues and failing E2E runs (`run-e2e-local`, `run-e2e-remote`), but has no proactive maintenance loop to keep dependencies patched, remove dead code or stale `known_failures.txt` rules, sync drifted docs, or file targeted cleanup tickets.
 - **What changes.** A `tech-debt-sweeper` skill runs on a weekly schedule (via CI cron or local scheduler), produces small, scoped maintenance PRs for low-risk updates and opens prioritized GitHub issues for larger refactors or persistent test flakes.
 - **Causes.** Maintenance work is easily postponed when all factory automation is triggered only by feature issues or urgent E2E breakages.
 

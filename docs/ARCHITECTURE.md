@@ -1,6 +1,6 @@
 # Code Factory Architecture
 
-This document defines the stage contracts, worktree isolation model, adapter configuration layer, multi-agent distribution mechanism, and extension hooks for `Remus007_Code_Factory`.
+This document defines the stage contracts, worktree isolation model, adapter configuration layer, multi-agent distribution mechanism, and extension hooks for `Tomorrow_Factory`.
 
 ---
 

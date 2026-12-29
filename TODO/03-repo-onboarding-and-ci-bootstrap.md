@@ -5,7 +5,7 @@ type: feature
 
 ## 1. Problem
 
-- **What is wrong.** Adopting `Remus007_Code_Factory` in a new repository currently requires a developer to manually inspect the stack, copy `factory.config.example.env` to `factory.config.env`, populate test/build/health commands, create `docs/features/`, and write baseline CI workflows by hand.
+- **What is wrong.** Adopting Tomorrow Factory in a new repository currently requires a developer to manually inspect the stack, copy `factory.config.example.env` to `factory.config.env`, populate test/build/health commands, create `docs/features/`, and write baseline CI workflows by hand.
 - **What changes.** A `repo-bootstrap` skill under `skills/01-intake/` (or pre-intake) inspects any repository, detects its languages, package managers, test runners, Docker/Compose setup, and GitHub default branch, generates a tailored `factory.config.env`, verifies every configured command works, and optionally scaffolds baseline GitHub Actions CI workflows.
 - **Causes.** The factory config contract was recently extracted from a single-project setup and has not yet been paired with an automated onboarding wizard.
 

@@ -1,6 +1,6 @@
 # Factory Skills
 
-Skills in `Remus007_Code_Factory` are grouped into four sequential pipeline stages:
+Skills in `Tomorrow_Factory` are grouped into four sequential pipeline stages:
 
 | Directory | Stage | Responsibility |
 |---|---|---|

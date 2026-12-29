@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared environment loader for Remus007_Code_Factory scripts.
+# Shared environment loader for Tomorrow Factory scripts.
 # Compatible with macOS bash 3.2. Intended to be sourced by factory scripts.
 
 factory_say() {

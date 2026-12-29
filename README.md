@@ -167,7 +167,7 @@ There are 15 skills, stored in `skills/<stage>/<skill-name>/`. Project-specific 
 ## Repository Structure
 
 ```text
-Remus007_Code_Factory/
+Tomorrow_Factory/
 ├── README.md                        # Code Factory overview, pipeline diagram, quick start
 ├── LICENSE                          # MIT License
 ├── factory.config.example.env       # Target project adapter configuration template
@@ -178,6 +178,8 @@ Remus007_Code_Factory/
 ├── docs/
 │   └── ARCHITECTURE.md              # Stage contracts, worktree model, and extension hooks
 ├── scripts/
+│   ├── factory                      # Unified CLI wrapper installed by sync_skills.sh
+│   ├── factory_env.sh               # Shared config loader and logging helpers
 │   └── verify_sanitized.sh          # Automated secret, PII, and leak-guard scanner
 ├── tests/                           # Local and CI test suite (./tests/run.sh)
 ├── skills/

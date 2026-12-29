@@ -87,7 +87,7 @@ Never mark an issue `ready` without valid acceptance criteria.
 
 ## Handoff to Execution
 
-Execution workflows (for example `closed-loop-delivery`) may start only when:
+Execution workflows (for example `issue-solving`) may start only when:
 - issue status is `ready`
 - execution gate is `allowed`
 

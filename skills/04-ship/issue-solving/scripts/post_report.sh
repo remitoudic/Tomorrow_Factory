@@ -8,6 +8,8 @@
 # Checks before posting: report exists, is committed and pushed, does not link
 # the default branch, has no failed verdict, and every image exists.
 set -euo pipefail
+# An exported CDPATH would send cd to another folder.
+unset CDPATH
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$HERE/post_report_lib.py"
 DEF_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"

@@ -8,6 +8,8 @@
 # uncommitted changes. Compatible with macOS bash 3.2.
 set -euo pipefail
 
+# An exported CDPATH would send cd to another folder.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FACTORY_ENV_SH=""
 for candidate in \
@@ -24,9 +26,28 @@ if [ -n "$FACTORY_ENV_SH" ]; then
   . "$FACTORY_ENV_SH"
 else
   factory_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+  # The main checkout of <dir>, like factory_main_checkout in factory_env.sh.
+  main_checkout() {
+    local top common
+    top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || return 1
+    common="$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || return 1
+    # Worktrees and submodules have a .git file instead of a folder.
+    [ -f "$top/.git" ] && [ "$(git --git-dir="$common" config --bool core.bare)" != true ] && top="${common%/.git}"
+    # A submodule keeps its git data elsewhere and records its folder.
+    if [ ! -e "$top/.git" ]; then
+      top="$(git --git-dir="$common" config core.worktree)" && top="$(cd "$common" && cd "$top" && pwd -P)" \
+        || top="$(git -C "$1" rev-parse --show-toplevel)"
+    fi
+    printf '%s\n' "$top"
+  }
   factory_load_env() {
-    local r="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-    export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
+    unset CDPATH GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+    local r="${1:-${FACTORY_MAIN_REPO:-.}}"
+    r="$(main_checkout "$r")" || factory_die "not inside a git repository: ${1:-$PWD}"
+    export FACTORY_MAIN_REPO="$r"
+    if [ -n "${FACTORY_ENV_REPO:-}" ] && [ "$FACTORY_ENV_REPO" != "$r" ]; then
+      unset FACTORY_ENV_REPO FACTORY_DEFAULT_BRANCH FACTORY_SPEC_DIR
+    fi
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
     export FACTORY_WORKTREE_PREFIX="${FACTORY_WORKTREE_PREFIX:-wt}"

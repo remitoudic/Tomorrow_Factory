@@ -2,6 +2,8 @@
 # Shared helper functions for issue-solving worktree scripts.
 # Compatible with macOS bash 3.2. Intended to be sourced.
 
+# An exported CDPATH would send cd to another folder.
+unset CDPATH
 WT_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FACTORY_ENV_SH=""
 for candidate in \
@@ -24,16 +26,33 @@ else
   say() { printf '%s\n' "$*"; }
   warn() { printf 'WARN: %s\n' "$*" >&2; }
   die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+  # The main checkout of <dir>, like factory_main_checkout in factory_env.sh.
+  main_checkout() {
+    local top common
+    top="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && top="$(cd "$top" && pwd -P)" || return 1
+    common="$(cd "$1" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" || return 1
+    # Worktrees and submodules have a .git file instead of a folder.
+    [ -f "$top/.git" ] && [ "$(git --git-dir="$common" config --bool core.bare)" != true ] && top="${common%/.git}"
+    # A submodule keeps its git data elsewhere and records its folder.
+    if [ ! -e "$top/.git" ]; then
+      top="$(git --git-dir="$common" config core.worktree)" && top="$(cd "$common" && cd "$top" && pwd -P)" \
+        || top="$(git -C "$1" rev-parse --show-toplevel)"
+    fi
+    printf '%s\n' "$top"
+  }
   load_env() {
     local r="${1:-}"
+    unset CDPATH GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
     if [ -n "$r" ]; then
       [ -d "$r" ] || die "repo directory not found: $r"
-      r="$(cd "$r" && pwd)"
-      export FACTORY_MAIN_REPO="$r"
     else
-      r="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+      r="${FACTORY_MAIN_REPO:-.}"
     fi
-    export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
+    r="$(main_checkout "$r")" || die "not inside a git repository: ${1:-$PWD}"
+    export FACTORY_MAIN_REPO="$r"
+    if [ -n "${FACTORY_ENV_REPO:-}" ] && [ "$FACTORY_ENV_REPO" != "$r" ]; then
+      unset FACTORY_ENV_REPO FACTORY_DEFAULT_BRANCH FACTORY_SPEC_DIR
+    fi
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
     export FACTORY_WORKTREE_ROOT="${FACTORY_WORKTREE_ROOT:-..}"
@@ -66,8 +85,18 @@ state_dir() {
   printf '%s/%s' "$STATE_ROOT" "$1"
 }
 
+# wt_dir <id>: the folder of a worktree. An existing one can be elsewhere, for example
+# next to a symlink of the main checkout.
 wt_dir() {
-  printf '%s/%s-%s' "$PARENT" "$FACTORY_WORKTREE_PREFIX" "$1"
+  local name="$FACTORY_WORKTREE_PREFIX-$1" line
+  if [ ! -d "$PARENT/$name" ]; then
+    while IFS= read -r line; do
+      case "$line" in "worktree "*"/$name") [ -d "${line#worktree }" ] && { printf '%s' "${line#worktree }"; return 0; } ;; esac
+    done <<EOF
+$(git -C "$MAIN" worktree list --porcelain 2>/dev/null)
+EOF
+  fi
+  printf '%s/%s' "$PARENT" "$name"
 }
 
 # compose_project <id>: a Compose project name unique to this repository and worktree.

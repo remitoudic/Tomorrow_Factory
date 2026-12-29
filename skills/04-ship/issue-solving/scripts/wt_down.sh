@@ -21,14 +21,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ID" ] || die "usage: wt_down.sh <issue-id> [--purge] [--repo <path>]"
 
-if [ -n "$REPO_ARG" ]; then
-  load_env "$REPO_ARG"
-  MAIN="$FACTORY_MAIN_REPO"
-  case "$FACTORY_WORKTREE_ROOT" in
-    /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
-    *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
-  esac
-fi
+wt_init "$REPO_ARG"
 
 WT="$(wt_dir "$ID")"
 SD="$(state_dir "$ID")"

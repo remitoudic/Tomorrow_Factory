@@ -25,7 +25,14 @@ else
   warn() { printf 'WARN: %s\n' "$*" >&2; }
   die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
   load_env() {
-    local r="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+    local r="${1:-}"
+    if [ -n "$r" ]; then
+      [ -d "$r" ] || die "repo directory not found: $r"
+      r="$(cd "$r" && pwd)"
+      export FACTORY_MAIN_REPO="$r"
+    else
+      r="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    fi
     export FACTORY_MAIN_REPO="${FACTORY_MAIN_REPO:-$r}"
     export FACTORY_DEFAULT_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
     export FACTORY_SPEC_DIR="${FACTORY_SPEC_DIR:-docs/features}"
@@ -35,14 +42,18 @@ else
   }
 fi
 
-load_env "${FACTORY_MAIN_REPO:-}"
-MAIN="$FACTORY_MAIN_REPO"
-STATE_ROOT="$FACTORY_STATE_ROOT"
-
-case "$FACTORY_WORKTREE_ROOT" in
-  /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
-  *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
-esac
+# wt_init [<repo>]: load settings and set MAIN, STATE_ROOT, and PARENT.
+# Call it once, after parsing arguments, so that --repo selects both the
+# repository and its factory.config.env.
+wt_init() {
+  load_env "${1:-}"
+  MAIN="$FACTORY_MAIN_REPO"
+  STATE_ROOT="$FACTORY_STATE_ROOT"
+  case "$FACTORY_WORKTREE_ROOT" in
+    /*) PARENT="$FACTORY_WORKTREE_ROOT" ;;
+    *) PARENT="$(cd "$MAIN" && cd "$FACTORY_WORKTREE_ROOT" && pwd)" ;;
+  esac
+}
 
 issue_num() {
   local raw="$1"

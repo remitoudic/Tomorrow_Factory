@@ -38,10 +38,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$ID" ] || die "usage: ship_pr.sh <issue-id> [--dry-run] [--repo <path>]"
 
-if [ -n "$REPO_ARG" ]; then
-  load_env "$REPO_ARG"
-  MAIN="$FACTORY_MAIN_REPO"
-fi
+wt_init "$REPO_ARG"
 
 DEF_BRANCH="${FACTORY_DEFAULT_BRANCH:-main}"
 DEPLOY_WF="${FACTORY_DEPLOY_WORKFLOW:-deploy.yml}"

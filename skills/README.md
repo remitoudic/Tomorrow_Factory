@@ -6,7 +6,7 @@ Skills in `Tomorrow_Factory` are grouped into four sequential pipeline stages:
 |---|---|---|
 | `01-intake/` | Intake & Specification | Stress-test requirements, gate issue acceptance criteria, and produce `docs/features/` specs |
 | `02-build/` | Isolated Build | Implement specs in dedicated git worktrees and clean up merged worktree stacks |
-| `03-verify/` | Verification & QA | Run validation pipelines, visual Playwright checks, and local/remote E2E auto-fix loops |
+| `03-verify/` | Verification & QA | Run validation pipelines, independent reviews by other AI models (`issue-review`), visual Playwright checks, and local/remote E2E auto-fix loops |
 | `04-ship/` | Orchestration & Delivery | End-to-end orchestration (`issue-solving`) and merge/deploy gating (`issue-shipping`) |
 
 ## Authoring Rules

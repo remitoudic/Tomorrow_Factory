@@ -15,6 +15,7 @@ NOTOOLS="$TMP/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 for t in python3 jq git; do ln -sf "$(command -v $t)" "$TMP/bin/$t"; done
 tool() { printf '#!/bin/bash\necho "$0 $*" >> "%s/calls"\n%s\n' "$TMP" "$2" > "$TMP/bin/$1"; chmod +x "$TMP/bin/$1"; }
 OK='echo "fine"; echo "VERDICT: approve"'; BAD='echo "1. high: ELEVEN is wrong"; echo "**VERDICT: changes needed**"'
+access() { printf '{"viewerPermission":"%s"}' "$1" > "$TMP/gh/repo-view.json"; }; access WRITE
 AUTHOR="Claude Opus 5.6"
 review() { out="$(PATH="$NOTOOLS" "$REVIEW" 9 "$@" ${AUTHOR:+--author "$AUTHOR"} --repo "$APP" 2>&1)"; rc=$?; }
 export FACTORY_REVIEWER_MY_TOOL_MODEL=other-1 FACTORY_REVIEWER_X_MODEL=other-1 FACTORY_REVIEWER_SLOW_MODEL=other-1 FACTORY_REVIEWER_WAIT_MODEL=other-1
@@ -96,7 +97,6 @@ unset FACTORY_REVIEW_TIMEOUT_SECONDS
 # Results on the pull request.
 echo "Checked everything." > "$TMP/sum.md"
 pr() { echo '[{"number":5}]' > "$TMP/gh/pr-list.json"; printf '{"headRefOid":"%s"}' "$(git -C "$WT" rev-parse HEAD)" > "$TMP/gh/pr-view.json"; echo '"posted"' > "$TMP/gh/pr-comment.json"; }
-access() { printf '{"viewerPermission":"%s"}' "$1" > "$TMP/gh/repo-view.json"; }; access WRITE
 pr; review --post "$TMP/sum.md"; eq "post without a finished reviewer: refused" "$rc" 1
 echo "looks good" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add without a verdict: refused" "$rc" 1
 echo "$(eval "$BAD")" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add: exit 2" "$rc" 2; has "--add: shown" "$out" "REVIEWER helper: changes needed"
@@ -109,9 +109,12 @@ has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool na
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
 for a in READ TRIAGE; do access $a; rm -f "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw with $a access: refused" "$rc" 1; has "  and says why" "$out" "cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"; done
-rm "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: exit 0" "$rc" 0; has "  and warns" "$out" "could not check your access"
+echo '{"viewerPermission":null}' > "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "withdraw by an app: refused" "$rc" 1; has "  and says why" "$out" "cannot write to this repository"
+rm "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: refused" "$rc" 1; has "  and says why" "$out" "could not check your access"; ok "  and nothing is posted" test ! -f "$RD/comment.md"
+ok "a refused withdrawal leaves no mark" test ! -f "$RD/withdrawn"
 access ADMIN
-review --post "$TMP/sum.md" --reject; hasnt "withdraw: no warning" "$out" "could not check"; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
+review --post "$TMP/ad.md" --reject; eq "withdraw with an invalid summary: refused" "$rc" 1; ok "  and leaves no mark" test ! -f "$RD/withdrawn"
+review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
 
 # Two rounds at once.
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --author "Claude Opus" --repo "$APP" > "$TMP/first" 2>&1 & first=$!

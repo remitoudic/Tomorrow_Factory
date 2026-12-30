@@ -96,7 +96,7 @@ unset FACTORY_REVIEW_TIMEOUT_SECONDS
 # Results on the pull request.
 echo "Checked everything." > "$TMP/sum.md"
 pr() { echo '[{"number":5}]' > "$TMP/gh/pr-list.json"; printf '{"headRefOid":"%s"}' "$(git -C "$WT" rev-parse HEAD)" > "$TMP/gh/pr-view.json"; echo '"posted"' > "$TMP/gh/pr-comment.json"; }
-echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
+access() { printf '{"viewerPermission":"%s"}' "$1" > "$TMP/gh/repo-view.json"; }; access WRITE
 pr; review --post "$TMP/sum.md"; eq "post without a finished reviewer: refused" "$rc" 1
 echo "looks good" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add without a verdict: refused" "$rc" 1
 echo "$(eval "$BAD")" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add: exit 2" "$rc" 2; has "--add: shown" "$out" "REVIEWER helper: changes needed"
@@ -108,9 +108,9 @@ body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -
 has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"; has "comment: independence" "$body" "1 of 1 reviews by another model than the one that wrote the code, 1 of them by a model of another company"
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
-gh_permission me read; rm "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw without write access: refused" "$rc" 1; has "  and says why" "$out" "me cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"
-rm "$TMP/gh/api-user.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: exit 0" "$rc" 0; has "  and warns" "$out" "could not check your access"
-echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
+for a in READ TRIAGE; do access $a; rm -f "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw with $a access: refused" "$rc" 1; has "  and says why" "$out" "cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"; done
+rm "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: exit 0" "$rc" 0; has "  and warns" "$out" "could not check your access"
+access ADMIN
 review --post "$TMP/sum.md" --reject; hasnt "withdraw: no warning" "$out" "could not check"; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
 
 # Two rounds at once.
@@ -171,6 +171,7 @@ review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( pr
 eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
 echo keep > "$RD/comment.md"; pr; mv "$TMP/gh/pr-comment.json" "$TMP/w"; review --post "$TMP/sum.md"; eq "post fails: exit 1" "$rc" 1; eq "post fails: last comment is kept" "$(cat "$RD/comment.md")" keep; mv "$TMP/w" "$TMP/gh/pr-comment.json"
 review --post "$TMP/sum.md" --reject; has "withdraw after an approval: posted" "$out" "REVIEW POSTED"; eq "own comment files are removed" "$(find "$RD" -name 'comment.*.md')" ""
+(cd "$WT" && FACTORY_STATE_ROOT=.git/relative-state PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --reject >/dev/null 2>&1; FACTORY_STATE_ROOT=.git/relative-state FACTORY_REVIEWERS=claude PATH="$NOTOOLS" "$REVIEW" 9 --author human >/dev/null 2>&1; FACTORY_STATE_ROOT=.git/relative-state PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" > "$TMP/rel" 2>&1); has "relative state folder: approval after a withdrawal" "$(cat "$TMP/rel")" "REVIEW POSTED"
 echo unfinished >> "$WT/list.txt"; commit "$WT" unpushed; echo dirty >> "$WT/list.txt"; pushed="$(git -C "$WT" rev-parse HEAD~1)"; printf '{"headRefOid":"%s"}' "$pushed" > "$TMP/gh/pr-view.json"
 review --post "$TMP/sum.md" --reject; has "withdraw during unfinished work: for the PR's commit" "$rc $(cat "$RD/comment.md")" "0 <!-- factory-review commit=$pushed result=rejected"
 git -C "$WT" reset -q --hard "$pushed"; eq "withdraw after an approval: exit 0" "$rc" 0; has "withdraw after an approval: marker" "$(cat "$RD/comment.md")" "result=rejected -->"

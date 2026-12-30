@@ -65,10 +65,10 @@ fi
 
 wt_init "$REPO_ARG"
 if [ "$ACTION" = list ]; then exec python3 "$REVIEW_DIR/run_reviewers.py" list; fi
+cd "$MAIN"
 RD="$(state_dir "$ID")/review"
 # A withdrawal that starts after this point stops this post.
 WITHDRAWN="$(cat "$RD/withdrawn" 2>/dev/null || true)"
-cd "$MAIN"
 if git remote get-url origin >/dev/null 2>&1; then
   git fetch -q origin 2>/dev/null || warn "git fetch failed; using the last known $FACTORY_DEFAULT_BRANCH"
 fi
@@ -217,10 +217,12 @@ case "$ACTION" in
     [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
     [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
     # The gate ignores results of people who cannot write to the repository.
-    rc=0
-    if LOGIN="$(gh api user -q .login 2>/dev/null)" && [ -n "$LOGIN" ]; then can_write "$MAIN" "$LOGIN" || rc=$?; else rc=2; fi
-    [ "$rc" != 1 ] || die "$LOGIN cannot write to this repository, so the result would not count; nothing was posted"
-    [ "$rc" = 0 ] || warn "could not check your access to this repository; the result only counts with write access"
+    # can_write does not work here: GitHub only answers it for people who can write.
+    case "$(gh repo view --json viewerPermission -q .viewerPermission 2>/dev/null || true)" in
+      ADMIN|MAINTAIN|WRITE) ;;
+      READ|TRIAGE|NONE) die "your GitHub account cannot write to this repository, so the result would not count; nothing was posted" ;;
+      *) warn "could not check your access to this repository; the result only counts with write access" ;;
+    esac
     # A withdrawal can run at the same time as another post, so each one has its own file.
     COMMENT="$RD/comment.$$.md"
     {

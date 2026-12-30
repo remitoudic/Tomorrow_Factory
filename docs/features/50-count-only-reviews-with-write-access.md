@@ -33,6 +33,7 @@ The gate asks GitHub for the permission of each person who posted a review marke
 - [ ] When GitHub does not return the permission, the gate blocks and says that the review could not be read.
 - [ ] A withdrawal that starts while an approval is being posted is the last comment.
 - [ ] A withdrawal does not wait for a running review round.
+- [ ] A person without write access cannot post a result, also not a withdrawal, and the command says why.
 - [ ] A lock of a post that was stopped does not block the next one.
 
 ## 3. Implementation plan

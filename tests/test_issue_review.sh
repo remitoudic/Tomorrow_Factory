@@ -51,11 +51,13 @@ for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Op
              ("claude-opus-5-6[1m]", "openrouter/anthropic/claude-opus-5.6"), ("Claude Opus 5.6 (1M context)", "us.anthropic.claude-opus-5-6-v1:0"),
              ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta"),
              ("Amazon Nova Pro", "us.amazon.nova-pro-v1:0"), ("amazon/nova-pro-v1", "Nova Pro"), ("Newlab Swift", "eu.newlab.swift-v2"),
-             ("deepseek/v4", "DeepSeek V4"), ("openrouter/deepseek/v4", "DeepSeek V4"), ("mistral/large", "Mistral Large"), ("deepseek/deepseek-v4-pro", "DeepSeek V4"),
+             ("deepseek/v4", "DeepSeek V4"), ("openrouter/deepseek/v4", "DeepSeek V4"), ("mistral/large", "Mistral Large"), ("cohere/r-plus", "Command R Plus"), ("deepseek/deepseek-v4-pro", "DeepSeek V4"),
              ("nvidia/newlab-2", "NewLab 2"), ("ollama/newlab-2", "NewLab 2")]:
     assert same_model(a, b) and same_model(b, a), (a, b)
 for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3"), ("nova-pro", "nova-lite"), ("newlab-1", "otherlab-1"), ("newlab-pro", "gemini-pro"),
-             ("deepseek/v4", "mistral/large"), ("google/claude-opus", "gemini-4-neon"), ("ollama/newlab-2", "llama-4")]:
+             ("deepseek/v4", "mistral/large"), ("google/claude-opus", "gemini-4-neon"), ("ollama/newlab-2", "llama-4"),
+             ("nvidia/newlab-2", "nvidia/nemotron"), ("google/jamba-1.5", "Gemini Neon"), ("amazon/jamba-1.5", "Amazon Nova Pro"), ("gpt-5-mini", "newlab-mini"),
+             ("openrouter/openai/gpt-5", "openrouter/newlab/fast-1"), ("Gemini Neon (High)", "acme-high"), ("us.anthropic.claude-opus-5-6-v1:0", "us.newlab.swift-v2")]:
     assert not same_model(a, b) and not same_model(b, a), (a, b)
 assert [company(m) for m in ("sonnet", "o3", "grok-4.7", "google/gemini-pro", "newlab-1", "google/claude-opus", "x-ai/grok-4.7", "x-ai/fast-1", "openrouter/deepseek/v4")] \
     == ["anthropic", "openai", "xai", "google", "newlab", "anthropic", "xai", "xai", "deepseek"]

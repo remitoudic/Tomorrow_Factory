@@ -29,7 +29,7 @@ The company is found in every part of the model name, so the author's model is r
 
 ### Description
 
-The company is searched in the last part of the name first, then in the parts before it, from right to left. A model that is offered by another company's service keeps its own company: `google/claude-opus` stays a model of Anthropic.
+The company is searched in the last part of the name first. Only when that part has no name of its own, such as `v4` or `large`, the parts before it are checked, from right to left. A model that is offered by another company's service keeps its own company: `google/claude-opus` stays a model of Anthropic, and `nvidia/newlab-2` does not become a model of Nvidia.
 
 ### Validation criteria
 
@@ -37,11 +37,12 @@ The company is searched in the last part of the name first, then in the parts be
 - [ ] `google/claude-opus` is a model of Anthropic, and `x-ai/grok-4.7` is a model of xAI.
 - [ ] `deepseek/v4` and `mistral/large` count as models of different companies.
 - [ ] A review with `--author "DeepSeek V4"` does not start a reviewer with the model `deepseek/v4`.
+- [ ] A model of another company is not refused because of the service that offers it: `nvidia/newlab-2` and `nvidia/nemotron` are different models.
 - [ ] All pairs that were recognised correctly before still are.
 
 ## 3. Implementation plan
 
-1. Change `company()` in `skills/03-verify/issue-review/scripts/run_reviewers.py` to check the parts of the name from right to left.
+1. Change `company()` in `skills/03-verify/issue-review/scripts/run_reviewers.py` to check the parts before the name when the name itself has no company or model word.
 2. Add the names from the validation criteria to the comparison test.
 
 ## 4. Testing strategy

@@ -55,6 +55,9 @@ COMPANIES = (
 # words, such as a provider or the context size, and a wrong "same model" is the safe mistake.
 LINES = {"opus", "sonnet", "haiku", "fable", "neon", "carbon", "hydrogen", "helium", "pro", "flash", "ultra", "gemma",
          "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral", "lite", "micro", "premier"}
+# Words that say nothing about who made a model.
+SIZES = {"plus", "mini", "nano", "medium", "high", "xhigh", "low", "max", "fast", "turbo", "instruct", "thinking", "preview",
+         "latest", "beta", "exp", "free"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -90,24 +93,24 @@ def chosen():
 
 def company(model):
     """The company of a model, or its first word when the company is not in the list."""
-    # The last part names the model. The parts before it can be a service that offers it.
-    parts = model.lower().split("/")[::-1]
-    for part in parts:
+    name, *services = model.lower().split("/")[::-1]
+    # A part before the name can be the maker (deepseek/v4) or a service that offers models of
+    # others (nvidia/newlab-2). It is the maker only when the name itself says nothing.
+    if set(re.findall(r"[a-z]{2,}", name)) - LINES - SIZES:
+        services = []
+    for part in (name, *services):
         for key, pattern in COMPANIES:
             if re.search(pattern, part):
                 return key
-    return (re.findall(r"[a-z]+", parts[0]) or [""])[0]
+    return (re.findall(r"[a-z]+", name) or [""])[0]
 
 
 def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses."""
     words = [set(re.findall(r"[a-z]{2,}", m.lower())) for m in (one, other)]
     known = {key for key, _ in COMPANIES}
-    unknown = [company(m) not in known for m in (one, other)]
-    if all(unknown):
+    if company(one) not in known and company(other) not in known:
         return bool(words[0] & words[1])  # Nothing is known about them, so one shared word is enough.
-    if any(unknown):
-        return bool(words[0] & words[1] - LINES)  # A known company can offer the model of another one.
     a, b = (LINES & w for w in words)
     return company(one) == company(other) and (a <= b or b <= a)
 

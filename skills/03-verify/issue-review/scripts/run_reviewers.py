@@ -45,9 +45,9 @@ KNOWN = {
 }
 VERDICT_RE = re.compile(r"[*_`\s]*VERDICT:[*_`\s]*(approved?|changes needed)[*_`.\s]*", re.IGNORECASE)
 COMPANIES = (
-    ("anthropic", r"anthropic|claude|opus|sonnet|haiku|fable"), ("xai", r"xai|grok"), ("google", r"google|gemini|gemma"),
+    ("anthropic", r"anthropic|claude|opus|sonnet|haiku|fable"), ("xai", r"\bx-?ai\b|grok"), ("google", r"google|gemini|gemma"),
     ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek"), ("mistral", r"mistral|codestral|devstral"),
-    ("meta", r"llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
+    ("meta", r"(?<!o)llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
     ("amazon", r"amazon|\bnova\b|\btitan\b"), ("cohere", r"cohere|\bcommand\b"), ("microsoft", r"microsoft|\bphi\b"),
     ("nvidia", r"nvidia|nemotron"), ("ibm", r"\bibm\b|granite"), ("minimax", r"minimax"),
 )
@@ -90,19 +90,24 @@ def chosen():
 
 def company(model):
     """The company of a model, or its first word when the company is not in the list."""
-    name = model.lower().rsplit("/", 1)[-1]
-    for key, pattern in COMPANIES:
-        if re.search(pattern, name):
-            return key
-    return (re.findall(r"[a-z]+", name) or [""])[0]
+    # The last part names the model. The parts before it can be a service that offers it.
+    parts = model.lower().split("/")[::-1]
+    for part in parts:
+        for key, pattern in COMPANIES:
+            if re.search(pattern, part):
+                return key
+    return (re.findall(r"[a-z]+", parts[0]) or [""])[0]
 
 
 def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses."""
     words = [set(re.findall(r"[a-z]{2,}", m.lower())) for m in (one, other)]
     known = {key for key, _ in COMPANIES}
-    if company(one) not in known and company(other) not in known:
+    unknown = [company(m) not in known for m in (one, other)]
+    if all(unknown):
         return bool(words[0] & words[1])  # Nothing is known about them, so one shared word is enough.
+    if any(unknown):
+        return bool(words[0] & words[1] - LINES)  # A known company can offer the model of another one.
     a, b = (LINES & w for w in words)
     return company(one) == company(other) and (a <= b or b <= a)
 

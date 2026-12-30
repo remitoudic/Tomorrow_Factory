@@ -236,15 +236,35 @@ review_covers() {
   review_diff "$1" "$tree" "$3" "$4" --quiet 2>/dev/null
 }
 
+# can_write <repo> <login>: 0 when this person can change the repository, 1 when not, 2 when
+# GitHub does not say. The author association of a comment is not enough: MEMBER only means
+# membership in the organization. GitHub reports "maintain" as "write".
+can_write() {
+  local answer
+  if answer="$(cd "$1" && gh api "repos/{owner}/{repo}/collaborators/$2/permission" -q .permission 2>&1 </dev/null)"; then
+    case "$answer" in admin|write) return 0 ;; read|none) return 1 ;; esac
+  else
+    case "$answer" in *"HTTP 404"*) return 1 ;; esac  # An app, or an account that was deleted.
+  fi
+  return 2
+}
+
 # review_status <repo> <pr> <commit> <id>: the newest posted review of this code: approved,
 # accepted (with open remarks), or rejected. Otherwise outdated, missing, or unknown. Anyone can
-# comment on a public pull request, so only people with access to the repository count.
+# comment on a public pull request, so only people who can change the repository count.
 review_status() {
-  local list reviewed result status=missing
-  list="$(cd "$1" && gh pr view "$2" --json comments -q '[.comments[]? | select(.viewerDidAuthor or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR"))) | .body | capture("^<!-- factory-review commit=(?<c>[0-9a-f]{40,64}) result=(?<r>approved|accepted|rejected) -->")] | reverse | .[] | .c + " " + .r' 2>/dev/null)" \
+  local list reviewed result login rc status=missing refused=" "
+  list="$(cd "$1" && gh pr view "$2" --json comments -q '[.comments[]? | (.author.login // "") as $l | select($l | test("^[A-Za-z0-9_-]+$")) | .body | capture("^<!-- factory-review commit=(?<c>[0-9a-f]{40,64}) result=(?<r>approved|accepted|rejected) -->") | .c + " " + .r + " " + $l] | reverse | .[]' 2>/dev/null)" \
     || { printf unknown; return 0; }
-  while read -r reviewed result; do
+  while read -r reviewed result login; do
     [ -n "$reviewed" ] || continue
+    case "$refused" in *" $login "*) continue ;; esac
+    rc=0; can_write "$1" "$login" || rc=$?
+    case "$rc" in
+      0) ;;
+      1) refused="$refused$login "; continue ;;
+      *) status=unknown; break ;;
+    esac
     if review_covers "$1" "$reviewed" "$3" "$4"; then status="$result"; break; fi
     status=outdated
   done <<EOF

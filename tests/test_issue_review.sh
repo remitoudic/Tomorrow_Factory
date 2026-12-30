@@ -85,6 +85,7 @@ unset FACTORY_REVIEW_TIMEOUT_SECONDS
 # Results on the pull request.
 echo "Checked everything." > "$TMP/sum.md"
 pr() { echo '[{"number":5}]' > "$TMP/gh/pr-list.json"; printf '{"headRefOid":"%s"}' "$(git -C "$WT" rev-parse HEAD)" > "$TMP/gh/pr-view.json"; echo '"posted"' > "$TMP/gh/pr-comment.json"; }
+echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
 pr; review --post "$TMP/sum.md"; eq "post without a finished reviewer: refused" "$rc" 1
 echo "looks good" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add without a verdict: refused" "$rc" 1
 echo "$(eval "$BAD")" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add: exit 2" "$rc" 2; has "--add: shown" "$out" "REVIEWER helper: changes needed"
@@ -96,7 +97,10 @@ body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -
 has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"; has "comment: independence" "$body" "1 of 1 reviews by another model than the one that wrote the code, 1 of them by a model of another company"
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
-review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
+gh_permission me read; rm "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw without write access: refused" "$rc" 1; has "  and says why" "$out" "me cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"
+rm "$TMP/gh/api-user.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: exit 0" "$rc" 0; has "  and warns" "$out" "could not check your access"
+echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
+review --post "$TMP/sum.md" --reject; hasnt "withdraw: no warning" "$out" "could not check"; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
 
 # Two rounds at once.
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --author "Claude Opus" --repo "$APP" > "$TMP/first" 2>&1 & first=$!
@@ -107,6 +111,30 @@ review; eq "second round at once: refused" "$rc" 1; has "  and says why" "$out" 
 review --post "$TMP/sum.md" --accept x; eq "post during a round: refused" "$rc" 1
 wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -L "$RD/lock"
 ln -s 99999999 "$RD/lock"; review --add extra gpt-6 "$TMP/r1"; eq "lock of a stopped review: ignored" "$rc" 2
+
+# A withdrawal while an approval is being posted, or while a round runs. The fake gh keeps the order.
+cp "$TMP/bin/gh" "$TMP/bin/gh-fast"
+cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+case "\$*" in *"pr comment"*) f="\${@: -1}"; if grep -q 'result=accepted' "\$f"; then touch "$TMP/posting"; sleep 2; fi; grep -o 'result=[a-z]*' "\$f" >> "$TMP/order" ;;
+esac
+exec "$TMP/bin/gh-fast" "\$@"
+GH
+chmod +x "$TMP/bin/gh"
+FACTORY_REVIEWERS=y FACTORY_REVIEWER_Y_MODEL=other-1 FACTORY_REVIEWER_Y_CMD="$BAD" review
+PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --accept x --repo "$APP" > "$TMP/first" 2>&1 & first=$!
+for _ in $(seq 1 100); do [ -f "$TMP/posting" ] && break; sleep 0.1; done
+review --post "$TMP/sum.md" --reject; wait "$first"
+eq "withdrawal during a post: comes last" "$(tr '\n' ' ' < "$TMP/order")" "result=accepted result=rejected "; ok "post lock is removed" test ! -L "$RD/post.lock"
+# The approval started first, but the withdrawal gets the lock first.
+ln -s "$$" "$RD/post.lock"; rm "$TMP/order"
+PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --accept x --repo "$APP" > "$TMP/first" 2>&1 & first=$!
+for _ in $(seq 1 100); do [ -L "$RD/lock" ] && break; sleep 0.1; done
+echo "other withdrawal" > "$RD/withdrawn"; rm "$RD/post.lock"; wait "$first"; eq "approval after a withdrawal: refused" "$?" 1; has "  and says why" "$(cat "$TMP/first")" "was withdrawn in the meantime"; ok "  and nothing is posted" test ! -f "$TMP/order"
+review --post "$TMP/sum.md" --accept x; eq "new approval later: exit 0" "$rc" 0
+ln -s 99999999 "$RD/post.lock"; review --post "$TMP/sum.md" --reject; eq "lock of a stopped post: ignored" "$rc" 0
+ln -s "$$" "$RD/lock"; review --post "$TMP/sum.md" --reject; eq "withdrawal during a round: does not wait" "$rc" 0; ok "  and keeps the lock of the round" test -L "$RD/lock"; rm "$RD/lock"
+mv "$TMP/bin/gh-fast" "$TMP/bin/gh"
 
 # A round that is stopped ends its reviewers and removes the lock.
 rm -f "$RD/bundle/started"

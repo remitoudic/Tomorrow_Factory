@@ -44,7 +44,8 @@ Stop before Phase 4 and leave the PR open if:
    - Other `CHECKS` failures: fix failed checks, and wait for running checks and workflows. The script watches the checks for `FACTORY_CI_WAIT_SECONDS`, because GitHub registers them one by one after a push, and reads them again just before the merge.
    - `DEPLOY_RUNNING`: wait for completion and re-run `--dry-run`.
    - `REVIEW` with `changes requested`: address them via the follow-up round in `/issue-solving`.
-   - Other `REVIEW` failures: the current code has no independent review. Run `/issue-review` and post its result. There is no setting to skip this gate.
+   - `REVIEW` with `could not read`: GitHub did not return the comments or the permission of a reviewer. Check the connection and `gh auth status`, then try again.
+   - Other `REVIEW` failures: the current code has no independent review. Run `/issue-review` and post its result with a GitHub account that can write to the repository. Other accounts, and apps, do not count. There is no setting to skip this gate.
 3. **Execute gated squash-merge & watch deployment:**
    ```bash
    factory ship-pr <id>

@@ -65,7 +65,7 @@ If a reviewer still asks for changes because of findings that you proved wrong o
 
 `ship_pr.sh` merges only when the posted result covers the current code. After a code change, review again. A new test report or a rebase without conflicts needs no new review (with git older than 2.40, a rebase does).
 
-If a review finds a serious defect in code whose approval is already posted, withdraw it with `--post <summary-file> --reject`. The newest result counts.
+If a review finds a serious defect in code whose approval is already posted, withdraw it with `--post <summary-file> --reject`. The newest result counts, and only results of people who can write to the repository.
 
 ## No Tool Available
 

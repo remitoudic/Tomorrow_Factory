@@ -42,16 +42,23 @@ new_repo() {
 commit() { echo "$2" >> "$1/$2.txt"; git -C "$1" add -A; git -C "$1" commit -qm "$2"; }
 
 # fake_gh_json: make `gh` answer from $TMP/gh/<command>-<subcommand>.json (for
-# example pr-view.json) and apply -q/--jq filters with jq, like the real gh.
+# example pr-view.json, or fail with the text of pr-view.json.err) and apply -q/--jq filters with jq, like the real gh.
 fake_gh_json() {
   mkdir -p "$TMP/gh"
   cat > "$TMP/bin/gh" <<GH
 #!/bin/bash
 f="$TMP/gh/\$1-\$2.json"; q=.
 while [ \$# -gt 0 ]; do case "\$1" in -q|--jq) q="\$2"; shift ;; esac; shift; done
+[ ! -f "\$f.err" ] || { cat "\$f.err" >&2; exit 1; }
 [ -f "\$f" ] || exit 1
 jq -r "\$q" "\$f"
 GH
+}
+
+# gh_permission <login> <permission>: the answer of the fake `gh` for a person.
+gh_permission() {
+  mkdir -p "$TMP/gh/api-repos/{owner}/{repo}/collaborators/$1"
+  printf '{"permission":"%s"}' "$2" > "$TMP/gh/api-repos/{owner}/{repo}/collaborators/$1/permission.json"
 }
 
 # state_of <repo>: the state folder of a repository.

@@ -65,6 +65,9 @@ fi
 
 wt_init "$REPO_ARG"
 if [ "$ACTION" = list ]; then exec python3 "$REVIEW_DIR/run_reviewers.py" list; fi
+RD="$(state_dir "$ID")/review"
+# A withdrawal that starts after this point stops this post.
+WITHDRAWN="$(cat "$RD/withdrawn" 2>/dev/null || true)"
 cd "$MAIN"
 if git remote get-url origin >/dev/null 2>&1; then
   git fetch -q origin 2>/dev/null || warn "git fetch failed; using the last known $FACTORY_DEFAULT_BRANCH"
@@ -80,30 +83,52 @@ WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=
 if [ "$REJECT" = 0 ] && [ -n "$WT" ] && [ -n "$(git -C "$WT" status --porcelain -- . ":(exclude)docs/testing/issue_${ID}_manual_checks")" ]; then
   die "uncommitted or untracked files in $WT; commit them first, because reviewers only see commits"
 fi
-RD="$(state_dir "$ID")/review"
 BUNDLE="$RD/bundle"
 REVIEWS="$RD/reviews"
 
-# Two rounds at once would mix their results. The lock is a link that names its process, so
-# that it is created in one step. A withdrawal needs no lock.
+# take_lock <path>: false when a running process has it. The lock is a link that names its
+# process, so that it is created in one step.
+take_lock() {
+  local owner
+  owner="$(readlink "$1" || true)"
+  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && mkdir "$1.old" 2>/dev/null; then
+    # Only one process at a time gets here, and it checks again.
+    [ "$(readlink "$1" || true)" != "$owner" ] || rm -f "$1"
+    rmdir "$1.old"
+  fi
+  ln -s "$$" "$1" 2>/dev/null
+}
+
 RUNNER=""
 cleanup() {
+  local lock
   if [ -n "$RUNNER" ] && kill "$RUNNER" 2>/dev/null; then wait "$RUNNER" || true; fi
-  rm -f "$RD/lock"
+  for lock in "$RD/lock" "$RD/post.lock"; do
+    [ "$(readlink "$lock" || true)" != "$$" ] || rm -f "$lock"
+  done
 }
 mkdir -p "$RD"
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+# Two rounds at once would mix their results. A withdrawal does not wait for a round.
 if [ "$REJECT" = 0 ]; then
-  owner="$(readlink "$RD/lock" || true)"
-  if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && mkdir "$RD/lock.old" 2>/dev/null; then
-    # Only one process at a time gets here, and it checks again.
-    [ "$(readlink "$RD/lock" || true)" != "$owner" ] || rm -f "$RD/lock"
-    rmdir "$RD/lock.old"
-  fi
-  ln -s "$$" "$RD/lock" 2>/dev/null \
+  take_lock "$RD/lock" \
     || die "another review of issue $ID is running (process $(readlink "$RD/lock" || true)); wait for it. If none is running, delete $RD/lock and $RD/lock.old"
-  trap cleanup EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM HUP
+fi
+# One post at a time, so that the comments arrive in the right order.
+if [ "$ACTION" = post ]; then
+  tries=0
+  until take_lock "$RD/post.lock"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 120 ] || die "another post for issue $ID is running (process $(readlink "$RD/post.lock" || true)); try again. If none is running, delete $RD/post.lock and $RD/post.lock.old"
+    sleep 0.5
+  done
+  if [ "$REJECT" = 1 ]; then
+    printf '%s %s\n' "$$" "$(date +%s)" > "$RD/withdrawn"
+  elif [ "$(cat "$RD/withdrawn" 2>/dev/null || true)" != "$WITHDRAWN" ]; then
+    die "the approval was withdrawn in the meantime; run: factory review $ID"
+  fi
 fi
 
 # The reviews in $REVIEWS are for the commit in $RD/commit.
@@ -191,6 +216,11 @@ case "$ACTION" in
     # Local work, such as a fix that is not finished, must not stop a withdrawal.
     [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
     [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
+    # The gate ignores results of people who cannot write to the repository.
+    rc=0
+    if LOGIN="$(gh api user -q .login 2>/dev/null)" && [ -n "$LOGIN" ]; then can_write "$MAIN" "$LOGIN" || rc=$?; else rc=2; fi
+    [ "$rc" != 1 ] || die "$LOGIN cannot write to this repository, so the result would not count; nothing was posted"
+    [ "$rc" = 0 ] || warn "could not check your access to this repository; the result only counts with write access"
     # A withdrawal can run at the same time as another post, so each one has its own file.
     COMMENT="$RD/comment.$$.md"
     {

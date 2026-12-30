@@ -61,7 +61,11 @@ for c in FAILURE TIMED_OUT ACTION_REQUIRED; do slow completed failure; checks "[
 slow completed startup_failure; checks "[$(run test SUCCESS)]"; has "optional workflow cannot start: blocked" "$out" "FAIL  CHECKS: workflow not finished or failed: Slow OS"
 slow completed success; checks "[$(opt SUCCESS)]"; has "only an optional check: is no CI" "$out" "FAIL  CHECKS: no CI checks ran on this PR"
 checks "[$(run test SUCCESS),$(opt SUCCESS)]"; eq "optional passed too: green" "$out" "  ok    CI checks green (1 passed)"
-slow queued ""; checks "[$(run test SUCCESS)]"; eq "optional workflow queued without a check: green" "$out" "  ok    CI checks green (1 passed)"
+slow queued ""; checks "[$(run test SUCCESS)]"; eq "optional workflow queued without a check: green and named" "$out" "  ok    CI checks green (1 passed; not waited for: Slow OS)"
+for c in failure timed_out action_required; do
+  slow completed $c; for o in "" ",$(opt "")" ",$(opt SUCCESS)"; do checks "[$(run test SUCCESS)$o]"; has "optional run $c, check '${o:+$(printf %s "$o" | sed 's/.*"conclusion":"\([A-Z]*\)".*/\1/')}' not failed: blocked" "$out" "FAIL  CHECKS: workflow not finished or failed: Slow OS"; done
+done
+slow queued ""
 runs "[$(wfrun 1 queued "")]"; has "another workflow queued: blocked" "$out" "FAIL  CHECKS: workflow not finished or failed: Tests"
 checks "[$(run test ""),$(opt "")]"; has "required check running: blocked, only it is named" "$out" "FAIL  CHECKS: not green: test"; hasnt "  and not the optional one" "$out" "test-slow"
 unset FACTORY_OPTIONAL_WORKFLOWS; echo '[]' > "$TMP/gh/run-list.json"

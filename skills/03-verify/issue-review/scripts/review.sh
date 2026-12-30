@@ -216,6 +216,11 @@ case "$ACTION" in
     # Local work, such as a fix that is not finished, must not stop a withdrawal.
     [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
     [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
+    # The gate ignores results of people who cannot write to the repository.
+    rc=0
+    if LOGIN="$(gh api user -q .login 2>/dev/null)" && [ -n "$LOGIN" ]; then can_write "$MAIN" "$LOGIN" || rc=$?; else rc=2; fi
+    [ "$rc" != 1 ] || die "$LOGIN cannot write to this repository, so the result would not count; nothing was posted"
+    [ "$rc" = 0 ] || warn "could not check your access to this repository; the result only counts with write access"
     # A withdrawal can run at the same time as another post, so each one has its own file.
     COMMENT="$RD/comment.$$.md"
     {

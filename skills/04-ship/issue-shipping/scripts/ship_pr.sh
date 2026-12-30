@@ -87,7 +87,7 @@ case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
   accepted) ok "independent review finished, open remarks accepted on the PR" ;;
   rejected) gate REVIEW "the independent review asks for changes" ;;
   outdated) gate REVIEW "the code changed after the independent review; run: factory review $ID" ;;
-  missing) gate REVIEW "no independent review on the PR; run: factory review $ID" ;;
+  missing) gate REVIEW "no independent review on the PR (only results of people with write access count); run: factory review $ID" ;;
   *) gate REVIEW "could not read the independent review" ;;
 esac
 

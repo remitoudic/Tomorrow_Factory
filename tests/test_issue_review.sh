@@ -85,6 +85,7 @@ unset FACTORY_REVIEW_TIMEOUT_SECONDS
 # Results on the pull request.
 echo "Checked everything." > "$TMP/sum.md"
 pr() { echo '[{"number":5}]' > "$TMP/gh/pr-list.json"; printf '{"headRefOid":"%s"}' "$(git -C "$WT" rev-parse HEAD)" > "$TMP/gh/pr-view.json"; echo '"posted"' > "$TMP/gh/pr-comment.json"; }
+echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
 pr; review --post "$TMP/sum.md"; eq "post without a finished reviewer: refused" "$rc" 1
 echo "looks good" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add without a verdict: refused" "$rc" 1
 echo "$(eval "$BAD")" > "$TMP/r1"; review --add helper gpt-6 "$TMP/r1"; eq "--add: exit 2" "$rc" 2; has "--add: shown" "$out" "REVIEWER helper: changes needed"
@@ -96,7 +97,10 @@ body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -
 has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"; has "comment: independence" "$body" "1 of 1 reviews by another model than the one that wrote the code, 1 of them by a model of another company"
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
-review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
+gh_permission me read; rm "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw without write access: refused" "$rc" 1; has "  and says why" "$out" "me cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"
+rm "$TMP/gh/api-user.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: exit 0" "$rc" 0; has "  and warns" "$out" "could not check your access"
+echo '{"login":"me"}' > "$TMP/gh/api-user.json"; gh_permission me write
+review --post "$TMP/sum.md" --reject; hasnt "withdraw: no warning" "$out" "could not check"; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
 
 # Two rounds at once.
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --author "Claude Opus" --repo "$APP" > "$TMP/first" 2>&1 & first=$!

@@ -65,10 +65,10 @@ fi
 
 wt_init "$REPO_ARG"
 if [ "$ACTION" = list ]; then exec python3 "$REVIEW_DIR/run_reviewers.py" list; fi
+cd "$MAIN"
 RD="$(state_dir "$ID")/review"
 # A withdrawal that starts after this point stops this post.
 WITHDRAWN="$(cat "$RD/withdrawn" 2>/dev/null || true)"
-cd "$MAIN"
 if git remote get-url origin >/dev/null 2>&1; then
   git fetch -q origin 2>/dev/null || warn "git fetch failed; using the last known $FACTORY_DEFAULT_BRANCH"
 fi
@@ -118,15 +118,21 @@ if [ "$REJECT" = 0 ]; then
 fi
 # One post at a time, so that the comments arrive in the right order.
 if [ "$ACTION" = post ]; then
+  # The gate only counts results of people who can write to the repository. can_write does not
+  # work here: GitHub only answers it for people who can write. For an app the value is empty.
+  ACCESS="$(gh repo view --json viewerPermission -q '.viewerPermission // "NONE"' 2>/dev/null)" \
+    || die "could not check your access to this repository, so nothing was posted; check 'gh auth status' and try again"
+  case "$ACCESS" in
+    ADMIN|MAINTAIN|WRITE) ;;
+    *) die "your GitHub account cannot write to this repository, so the result would not count; nothing was posted" ;;
+  esac
   tries=0
   until take_lock "$RD/post.lock"; do
     tries=$((tries + 1))
     [ "$tries" -lt 120 ] || die "another post for issue $ID is running (process $(readlink "$RD/post.lock" || true)); try again. If none is running, delete $RD/post.lock and $RD/post.lock.old"
     sleep 0.5
   done
-  if [ "$REJECT" = 1 ]; then
-    printf '%s %s\n' "$$" "$(date +%s)" > "$RD/withdrawn"
-  elif [ "$(cat "$RD/withdrawn" 2>/dev/null || true)" != "$WITHDRAWN" ]; then
+  if [ "$REJECT" = 0 ] && [ "$(cat "$RD/withdrawn" 2>/dev/null || true)" != "$WITHDRAWN" ]; then
     die "the approval was withdrawn in the meantime; run: factory review $ID"
   fi
 fi
@@ -216,11 +222,6 @@ case "$ACTION" in
     # Local work, such as a fix that is not finished, must not stop a withdrawal.
     [ "$REJECT" = 0 ] || HEAD_SHA="$PR_SHA"
     [ "$PR_SHA" = "$HEAD_SHA" ] || die "PR #$PR has another commit than $BR; push first"
-    # The gate ignores results of people who cannot write to the repository.
-    rc=0
-    if LOGIN="$(gh api user -q .login 2>/dev/null)" && [ -n "$LOGIN" ]; then can_write "$MAIN" "$LOGIN" || rc=$?; else rc=2; fi
-    [ "$rc" != 1 ] || die "$LOGIN cannot write to this repository, so the result would not count; nothing was posted"
-    [ "$rc" = 0 ] || warn "could not check your access to this repository; the result only counts with write access"
     # A withdrawal can run at the same time as another post, so each one has its own file.
     COMMENT="$RD/comment.$$.md"
     {
@@ -232,6 +233,7 @@ case "$ACTION" in
       cat "$FILE"
     } > "$COMMENT"
     /usr/bin/env python3 -I "$SK/text_hygiene.py" "the summary" < "$COMMENT" || { rm -f "$COMMENT"; die "fix the summary and post again"; }
+    [ "$REJECT" = 0 ] || printf '%s %s\n' "$$" "$(date +%s)" > "$RD/withdrawn"
     gh pr comment "$PR" --body-file "$COMMENT" || { rm -f "$COMMENT"; die "could not post the review on PR #$PR"; }
     mv -f "$COMMENT" "$RD/comment.md"
     say "REVIEW POSTED on PR #$PR ($RESULT)"

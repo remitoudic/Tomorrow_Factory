@@ -38,6 +38,8 @@ The company is searched in the last part of the name first, then in the parts be
 - [ ] `deepseek/v4` and `mistral/large` count as models of different companies.
 - [ ] A review with `--author "DeepSeek V4"` does not start a reviewer with the model `deepseek/v4`.
 - [ ] A model of another company is not refused because of the service that offers it: `nvidia/newlab-2` and `nvidia/nemotron` are different models.
+- [ ] Another model of the author's company can review: `Mistral Large` and `mistralai/mixtral-8x7b-instruct` are different models.
+- [ ] A word of the service, such as `ai` or `github-copilot`, does not make two models the same.
 - [ ] All pairs that were recognised correctly before still are.
 
 ## 3. Implementation plan

@@ -41,7 +41,7 @@ Stop before Phase 4 and leave the PR open if:
    - `BEHIND`: rebase onto `origin/${FACTORY_DEFAULT_BRANCH:-main}`, restart worktree stack, re-run tests & E2E, push with `--force-with-lease`, and stop stack.
    - `CHECKS` with `no CI checks ran`: the project has no CI for pull requests. Create a workflow first (for example `.github/workflows/ci.yml`) that runs the configured lint and test commands on `pull_request`, push it to the PR branch, and let it pass. There is no setting to skip this gate.
      Deployment previews and other commit statuses do not count as CI.
-   - Other `CHECKS` failures: fix failed checks, and wait for running checks and workflows. The script watches the checks for `FACTORY_CI_WAIT_SECONDS`, because GitHub registers them one by one after a push, and reads them again just before the merge.
+   - Other `CHECKS` failures: fix failed checks, and wait for running checks and workflows. The script watches the checks for `FACTORY_CI_WAIT_SECONDS`, because GitHub registers them one by one after a push, and reads them again just before the merge. Workflows in `FACTORY_OPTIONAL_WORKFLOWS` only block when they fail. Never add a workflow there to get past the gate: that is the user's decision.
    - `DEPLOY_RUNNING`: wait for completion and re-run `--dry-run`.
    - `REVIEW` with `changes requested`: address them via the follow-up round in `/issue-solving`.
    - `REVIEW` with `could not read`: GitHub did not return the comments or the permission of a reviewer. Check the connection and `gh auth status`, then try again.

@@ -1,0 +1,42 @@
+name: macOS compatibility
+
+# Not required for a merge: GitHub often has no free macOS machine and then cancels the check.
+# See FACTORY_OPTIONAL_WORKFLOWS in factory.config.example.env.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Confirm macOS bash 3.2 and check syntax
+        run: |
+          /bin/bash --version | head -n 2
+          /bin/bash -n sync_skills.sh scripts/factory
+          while IFS= read -r script; do
+            /bin/bash -n "$script"
+          done < <(find scripts skills tests -type f -name '*.sh' | sort)
+
+      - name: Run factory script tests with macOS bash 3.2
+        run: /bin/bash ./tests/run.sh
+
+      - name: Verify skill sync in isolated HOME with macOS bash 3.2
+        run: |
+          tmp_home="$(mktemp -d)"
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh --dry-run
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh
+          HOME="$tmp_home" /bin/bash ./sync_skills.sh --check
+          rm -rf "$tmp_home"

@@ -62,7 +62,8 @@ SERVICES = HOSTS | {"openrouter", "router", "ollama", "bedrock", "vertex", "azur
                     "deepinfra", "cerebras", "replicate", "vercel", "gateway", "litellm", "lmstudio", "models"}
 # Words that say nothing about who made a model.
 SIZES = {"plus", "mini", "nano", "medium", "high", "xhigh", "low", "max", "fast", "turbo", "instruct", "thinking", "preview",
-         "latest", "beta", "exp", "free", "batch", "tee", "nitro", "online", "floor", "extended", "it"}
+         "latest", "beta", "exp", "free", "batch", "tee", "nitro", "online", "floor", "extended", "it",
+         "vl", "vision", "reasoning", "experimental", "fp", "code"}
 # These names are other models than the main line of their company.
 FAMILIES = {"mixtral", "pixtral", "magistral", "ministral", "voxtral", "mathstral", "codestral", "devstral", "qwq", "qvq", "janus"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -132,7 +133,10 @@ def same_model(one, other):
         a, b = ((LINES | FAMILIES) & w for w in words)
         # A name such as "Mistral" alone can mean each of its models.
         exact = all(w & (LINES | FAMILIES | SIZES) or re.search(r"[0-9]", m) for w, m in zip(words, names))
-        if makers[0] != makers[1] or (exact and a & FAMILIES != b & FAMILIES):
+        # A model built on another one names both: nvidia/llama-3.1-nemotron-70b-instruct.
+        kin = [{maker} | {key for key, pattern in COMPANIES if re.search(pattern, name.rsplit("/", 1)[-1])}
+               for maker, name in zip(makers, names)]
+        if not kin[0] & kin[1] or (exact and a & FAMILIES != b & FAMILIES):
             return False
         return a <= b or b <= a
     if any(known):

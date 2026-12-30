@@ -57,10 +57,14 @@ LINES = {"opus", "sonnet", "haiku", "fable", "neon", "carbon", "hydrogen", "heli
          "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral", "lite", "micro", "premier"}
 # These companies also offer models of others, so nvidia/newlab-2 is not a model of Nvidia.
 HOSTS = {"google", "amazon", "microsoft", "nvidia"}
-SERVICES = HOSTS | {"openrouter", "router", "ollama", "bedrock", "vertex", "azure", "us", "eu", "apac", "global"}
+SERVICES = HOSTS | {"openrouter", "router", "ollama", "bedrock", "vertex", "azure", "us", "eu", "apac", "global", "ai",
+                    "github", "copilot", "opencode", "groq", "together", "togetherai", "fireworks", "huggingface", "hf",
+                    "deepinfra", "cerebras", "replicate", "vercel", "gateway", "litellm", "lmstudio", "models"}
 # Words that say nothing about who made a model.
 SIZES = {"plus", "mini", "nano", "medium", "high", "xhigh", "low", "max", "fast", "turbo", "instruct", "thinking", "preview",
          "latest", "beta", "exp", "free"}
+# These names are other models than the main line of their company.
+FAMILIES = {"mixtral", "pixtral", "magistral", "ministral", "voxtral", "codestral", "devstral", "qwq", "qvq", "janus"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -111,19 +115,24 @@ def company(model):
 
 
 def same_model(one, other):
-    """True for the same model line. Versions do not count: they share most of their weaknesses."""
-    names = (one, other)
+    """True for the same model line. Versions do not count: they share most of their weaknesses.
+
+    Names from different tools differ a lot. In doubt this returns True, the safe mistake."""
+    names, listed = (one.lower(), other.lower()), {key for key, _ in COMPANIES}
     makers = [company(m) for m in names]
-    if makers[0] == makers[1]:
-        a, b = (LINES & set(re.findall(r"[a-z]+", m.lower())) for m in names)
-        return a <= b or b <= a or makers[0] not in {key for key, _ in COMPANIES}
-    # The list does not have every model, so one shared word is enough when a company is not known.
-    if all(maker in {key for key, _ in COMPANIES} for maker in makers):
-        return False
+    known = [maker in listed for maker in makers]
+    words = [set(re.findall(r"[a-z]+", m)) for m in names]
+    if all(known):
+        a, b = ((LINES | FAMILIES) & w for w in words)
+        # A name such as "Mistral" alone can mean each of its models.
+        exact = all(w & (LINES | FAMILIES | SIZES) or re.search(r"[0-9]", m) for w, m in zip(words, names))
+        if makers[0] != makers[1] or (exact and a & FAMILIES != b & FAMILIES):
+            return False
+        return a <= b or b <= a
+    if any(known):
+        return makers[known.index(False)] in words[known.index(True)]
     a, b = (set(own_words(m)) for m in names)
-    if a and b:
-        return bool(a & b)
-    return bool(set(re.findall(r"[a-z]{2,}", one.lower())) & set(re.findall(r"[a-z]{2,}", other.lower())))
+    return bool(a & b) if a and b else bool(words[0] & words[1])
 
 
 def authors():

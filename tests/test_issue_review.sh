@@ -52,6 +52,7 @@ for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Op
              ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta"),
              ("Amazon Nova Pro", "us.amazon.nova-pro-v1:0"), ("amazon/nova-pro-v1", "Nova Pro"), ("Newlab Swift", "eu.newlab.swift-v2"),
              ("deepseek/v4", "DeepSeek V4"), ("openrouter/deepseek/v4", "DeepSeek V4"), ("mistral/large", "Mistral Large"), ("cohere/r-plus", "Command R Plus"),
+             ("mistralai/mixtral-8x7b-instruct", "Mixtral 8x7B"), ("mistralai/pixtral-large-latest", "Pixtral Large"), ("Mistral", "devstral-small"), ("mistral/large", "mistralai/mistral-large-2411"),
              ("nvidia/newlab/v4", "NewLab V4"), ("google/newlab/pro", "NewLab Pro"), ("microsoft/newlab/mini", "NewLab Mini"), ("microsoft/mai-1", "Microsoft MAI 1"),
              ("deepseek/v4", "deepseek/v4-reasoning"), ("deepseek/v4-0324-fp8", "DeepSeek V4"), ("deepseek/v4 (1M context)", "DeepSeek V4"), ("deepseek/v4:nitro", "DeepSeek V4"),
              ("mistral/large", "mistral/large-it"), ("moonshotai/k2", "moonshotai/k2-vision"), ("deepseek/deepseek-v4-pro", "DeepSeek V4"),
@@ -60,7 +61,10 @@ for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Op
 for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3"), ("nova-pro", "nova-lite"), ("newlab-1", "otherlab-1"), ("newlab-pro", "gemini-pro"),
              ("deepseek/v4", "mistral/large"), ("google/claude-opus", "gemini-4-neon"), ("ollama/newlab-2", "llama-4"),
              ("nvidia/newlab-2", "nvidia/nemotron"), ("google/jamba-1.5", "Gemini Neon"), ("nvidia/newlab/v4", "nvidia/nemotron"),
-             ("google/newlab/pro", "Gemini Pro"), ("microsoft/newlab/mini", "Phi-4"), ("nvidia/newlab-2", "nvidia/jamba-1.5"), ("newlab-pro", "otherlab-pro"), ("amazon/jamba-1.5", "Amazon Nova Pro"), ("gpt-5-mini", "newlab-mini"),
+             ("google/newlab/pro", "Gemini Pro"),
+             ("Mistral Large", "mistralai/mixtral-8x7b-instruct"), ("Mistral Large", "mistralai/pixtral-large-latest"), ("Mistral Small", "mistralai/magistral-small"),
+             ("Qwen Plus", "Qwen/QwQ-32B"), ("DeepSeek V3", "deepseek-ai/Janus-Pro-7B"), ("x-ai/grok-4.7", "arcee-ai/trinity-large"),
+             ("github-copilot/claude-sonnet-4.5", "github-copilot/raptor-mini"), ("opencode/claude-opus-4-6", "opencode/big-pickle"), ("o4-mini", "raptor-mini"), ("microsoft/newlab/mini", "Phi-4"), ("nvidia/newlab-2", "nvidia/jamba-1.5"), ("newlab-pro", "otherlab-pro"), ("amazon/jamba-1.5", "Amazon Nova Pro"), ("gpt-5-mini", "newlab-mini"),
              ("openrouter/openai/gpt-5", "openrouter/newlab/fast-1"), ("Gemini Neon (High)", "acme-high"), ("us.anthropic.claude-opus-5-6-v1:0", "us.newlab.swift-v2")]:
     assert not same_model(a, b) and not same_model(b, a), (a, b)
 assert [company(m) for m in ("sonnet", "o3", "grok-4.7", "google/gemini-pro", "newlab-1", "google/claude-opus", "x-ai/grok-4.7", "x-ai/fast-1", "openrouter/deepseek/v4")] \

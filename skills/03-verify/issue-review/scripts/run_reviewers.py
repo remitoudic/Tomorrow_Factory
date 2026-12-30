@@ -55,6 +55,9 @@ COMPANIES = (
 # words, such as a provider or the context size, and a wrong "same model" is the safe mistake.
 LINES = {"opus", "sonnet", "haiku", "fable", "neon", "carbon", "hydrogen", "helium", "pro", "flash", "ultra", "gemma",
          "codex", "chat", "coder", "reasoner", "large", "small", "codestral", "devstral", "lite", "micro", "premier"}
+# These companies also offer models of others, so nvidia/newlab-2 is not a model of Nvidia.
+HOSTS = {"google", "amazon", "microsoft", "nvidia"}
+SERVICES = HOSTS | {"openrouter", "router", "ollama", "bedrock", "vertex", "azure", "us", "eu", "apac", "global"}
 # Words that say nothing about who made a model.
 SIZES = {"plus", "mini", "nano", "medium", "high", "xhigh", "low", "max", "fast", "turbo", "instruct", "thinking", "preview",
          "latest", "beta", "exp", "free"}
@@ -91,28 +94,36 @@ def chosen():
     return os.environ.get("FACTORY_REVIEWERS", "").replace(",", " ").split()
 
 
+def own_words(text):
+    """The words of a model name that can tell it from the other models."""
+    return [w for w in re.findall(r"[a-z]{2,}", text.lower()) if w not in LINES | SIZES | SERVICES]
+
+
 def company(model):
-    """The company of a model, or its first word when the company is not in the list."""
-    name, *services = model.lower().split("/")[::-1]
-    # A part before the name can be the maker (deepseek/v4) or a service that offers models of
-    # others (nvidia/newlab-2). It is the maker only when the name itself says nothing.
-    if set(re.findall(r"[a-z]{2,}", name)) - LINES - SIZES:
-        services = []
-    for part in (name, *services):
-        for key, pattern in COMPANIES:
-            if re.search(pattern, part):
-                return key
-    return (re.findall(r"[a-z]+", name) or [""])[0]
+    """The company of a model, or the first word of its own when the company is not in the list."""
+    parts, own = model.lower().split("/")[::-1], ""
+    for part in parts:  # The name first, then what is before it: the maker or a service.
+        key = next((key for key, pattern in COMPANIES if re.search(pattern, part)), "")
+        if key and not (own and key in HOSTS):
+            return key
+        own = own or next(iter(own_words(part)), "")
+    return own or (re.findall(r"[a-z]+", parts[0]) or [""])[0]
 
 
 def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses."""
-    words = [set(re.findall(r"[a-z]{2,}", m.lower())) for m in (one, other)]
-    known = {key for key, _ in COMPANIES}
-    if company(one) not in known and company(other) not in known:
-        return bool(words[0] & words[1])  # Nothing is known about them, so one shared word is enough.
-    a, b = (LINES & w for w in words)
-    return company(one) == company(other) and (a <= b or b <= a)
+    names = (one, other)
+    makers = [company(m) for m in names]
+    if makers[0] == makers[1]:
+        a, b = (LINES & set(re.findall(r"[a-z]+", m.lower())) for m in names)
+        return a <= b or b <= a or makers[0] not in {key for key, _ in COMPANIES}
+    # The list does not have every model, so one shared word is enough when a company is not known.
+    if all(maker in {key for key, _ in COMPANIES} for maker in makers):
+        return False
+    a, b = (set(own_words(m)) for m in names)
+    if a and b:
+        return bool(a & b)
+    return bool(set(re.findall(r"[a-z]{2,}", one.lower())) & set(re.findall(r"[a-z]{2,}", other.lower())))
 
 
 def authors():

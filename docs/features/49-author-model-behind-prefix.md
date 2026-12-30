@@ -29,7 +29,7 @@ The company is found in every part of the model name, so the author's model is r
 
 ### Description
 
-The company is searched in the last part of the name first. Only when that part has no name of its own, such as `v4` or `large`, the parts before it are checked, from right to left. A model that is offered by another company's service keeps its own company: `google/claude-opus` stays a model of Anthropic, and `nvidia/newlab-2` does not become a model of Nvidia.
+The company is searched in the last part of the name first, then in the parts before it, from right to left. Google, Amazon, Microsoft, and Nvidia also offer models of others, so their name before the slash only counts when the model has no name of its own, such as `pro`. A model that is offered by another company's service keeps its own company: `google/claude-opus` stays a model of Anthropic, and `nvidia/newlab-2` does not become a model of Nvidia.
 
 ### Validation criteria
 
@@ -42,7 +42,7 @@ The company is searched in the last part of the name first. Only when that part 
 
 ## 3. Implementation plan
 
-1. Change `company()` in `skills/03-verify/issue-review/scripts/run_reviewers.py` to check the parts before the name when the name itself has no company or model word.
+1. Change `company()` in `skills/03-verify/issue-review/scripts/run_reviewers.py` to check the parts from right to left, with a list of the companies that offer models of others.
 2. Add the names from the validation criteria to the comparison test.
 
 ## 4. Testing strategy

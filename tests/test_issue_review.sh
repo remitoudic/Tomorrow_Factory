@@ -38,6 +38,7 @@ FACTORY_REVIEWERS=claude review; has "read-only options" "$(cat "$TMP/calls")" "
 rm "$TMP/calls"; AUTHOR="grok-4.6"; review; hasnt "author is Grok: not started" "$(cat "$TMP/calls")" "/grok "
 rm "$TMP/calls"; AUTHOR="x"; review --author "Claude Sonnet 5"; hasnt "one of two authors: not started" "$(cat "$TMP/calls")" "/claude "
 AUTHOR="human"; review; has "author is a person: starts" "$out" "RESULT: approved"
+AUTHOR="DeepSeek V4"; FACTORY_REVIEWERS=opencode review; eq "author behind a prefix: exit 3" "$rc" 3; has "  and says why" "$out" "its model wrote the code"
 AUTHOR=""; review; eq "no author: refused" "$rc" 1; has "  and says why" "$out" "--author is missing"
 AUTHOR="Claude Sonnet 5.6"; FACTORY_REVIEWERS=claude review; eq "chosen reviewer with the author's model: exit 3" "$rc" 3; has "  and says why" "$out" "its model wrote the code"
 AUTHOR="Claude Opus 5.6"; FACTORY_REVIEWERS=claude review; eq "other model of the same company: exit 0" "$rc" 0; has "  and says so" "$out" "other model of the same company"
@@ -49,11 +50,21 @@ from run_reviewers import company, same_model
 for a, b in [("sonnet", "Claude Sonnet 5.6"), ("claude-opus-5-5-low", "Claude Opus 5.6"), ("Claude", "opus"), ("xai/grok-4.7", "Grok"), ("google/gemini-4-neon", "Gemini Neon (High)"), ("gpt-6-codex", "gpt-6"),
              ("claude-opus-5-6[1m]", "openrouter/anthropic/claude-opus-5.6"), ("Claude Opus 5.6 (1M context)", "us.anthropic.claude-opus-5-6-v1:0"),
              ("grok-code-fast", "x-ai/grok-4.7"), ("router/newlab-2", "NewLab 1 beta"),
-             ("Amazon Nova Pro", "us.amazon.nova-pro-v1:0"), ("amazon/nova-pro-v1", "Nova Pro"), ("Newlab Swift", "eu.newlab.swift-v2")]:
+             ("Amazon Nova Pro", "us.amazon.nova-pro-v1:0"), ("amazon/nova-pro-v1", "Nova Pro"), ("Newlab Swift", "eu.newlab.swift-v2"),
+             ("deepseek/v4", "DeepSeek V4"), ("openrouter/deepseek/v4", "DeepSeek V4"), ("mistral/large", "Mistral Large"), ("cohere/r-plus", "Command R Plus"),
+             ("nvidia/newlab/v4", "NewLab V4"), ("google/newlab/pro", "NewLab Pro"), ("microsoft/newlab/mini", "NewLab Mini"), ("microsoft/mai-1", "Microsoft MAI 1"),
+             ("deepseek/v4", "deepseek/v4-reasoning"), ("deepseek/v4-0324-fp8", "DeepSeek V4"), ("deepseek/v4 (1M context)", "DeepSeek V4"), ("deepseek/v4:nitro", "DeepSeek V4"),
+             ("mistral/large", "mistral/large-it"), ("moonshotai/k2", "moonshotai/k2-vision"), ("deepseek/deepseek-v4-pro", "DeepSeek V4"),
+             ("nvidia/newlab-2", "NewLab 2"), ("ollama/newlab-2", "NewLab 2")]:
     assert same_model(a, b) and same_model(b, a), (a, b)
-for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3"), ("nova-pro", "nova-lite"), ("newlab-1", "otherlab-1"), ("newlab-pro", "gemini-pro")]:
+for a, b in [("sonnet", "opus"), ("grok-4.7", "Claude Opus"), ("gemini-4-neon", "gemini-4-carbon"), ("human", "sonnet"), ("deepseek-v4", "qwen3"), ("nova-pro", "nova-lite"), ("newlab-1", "otherlab-1"), ("newlab-pro", "gemini-pro"),
+             ("deepseek/v4", "mistral/large"), ("google/claude-opus", "gemini-4-neon"), ("ollama/newlab-2", "llama-4"),
+             ("nvidia/newlab-2", "nvidia/nemotron"), ("google/jamba-1.5", "Gemini Neon"), ("nvidia/newlab/v4", "nvidia/nemotron"),
+             ("google/newlab/pro", "Gemini Pro"), ("microsoft/newlab/mini", "Phi-4"), ("nvidia/newlab-2", "nvidia/jamba-1.5"), ("newlab-pro", "otherlab-pro"), ("amazon/jamba-1.5", "Amazon Nova Pro"), ("gpt-5-mini", "newlab-mini"),
+             ("openrouter/openai/gpt-5", "openrouter/newlab/fast-1"), ("Gemini Neon (High)", "acme-high"), ("us.anthropic.claude-opus-5-6-v1:0", "us.newlab.swift-v2")]:
     assert not same_model(a, b) and not same_model(b, a), (a, b)
-assert [company(m) for m in ("sonnet", "o3", "grok-4.7", "google/gemini-pro", "newlab-1")] == ["anthropic", "openai", "xai", "google", "newlab"]
+assert [company(m) for m in ("sonnet", "o3", "grok-4.7", "google/gemini-pro", "newlab-1", "google/claude-opus", "x-ai/grok-4.7", "x-ai/fast-1", "openrouter/deepseek/v4")] \
+    == ["anthropic", "openai", "xai", "google", "newlab", "anthropic", "xai", "xai", "deepseek"]
 PY
 ); eq "comparison of model names" "$?" 0
 

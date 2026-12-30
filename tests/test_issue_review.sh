@@ -108,6 +108,30 @@ review --post "$TMP/sum.md" --accept x; eq "post during a round: refused" "$rc" 
 wait "$first"; has "first round: finishes" "$(cat "$TMP/first")" "RESULT: approved"; ok "lock is removed" test ! -L "$RD/lock"
 ln -s 99999999 "$RD/lock"; review --add extra gpt-6 "$TMP/r1"; eq "lock of a stopped review: ignored" "$rc" 2
 
+# A withdrawal while an approval is being posted, or while a round runs. The fake gh keeps the order.
+cp "$TMP/bin/gh" "$TMP/bin/gh-fast"
+cat > "$TMP/bin/gh" <<GH
+#!/bin/bash
+case "\$*" in *"pr comment"*) f="\${@: -1}"; if grep -q 'result=accepted' "\$f"; then touch "$TMP/posting"; sleep 2; fi; grep -o 'result=[a-z]*' "\$f" >> "$TMP/order" ;;
+esac
+exec "$TMP/bin/gh-fast" "\$@"
+GH
+chmod +x "$TMP/bin/gh"
+FACTORY_REVIEWERS=y FACTORY_REVIEWER_Y_MODEL=other-1 FACTORY_REVIEWER_Y_CMD="$BAD" review
+PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --accept x --repo "$APP" > "$TMP/first" 2>&1 & first=$!
+for _ in $(seq 1 100); do [ -f "$TMP/posting" ] && break; sleep 0.1; done
+review --post "$TMP/sum.md" --reject; wait "$first"
+eq "withdrawal during a post: comes last" "$(tr '\n' ' ' < "$TMP/order")" "result=accepted result=rejected "; ok "post lock is removed" test ! -L "$RD/post.lock"
+# The approval started first, but the withdrawal gets the lock first.
+ln -s "$$" "$RD/post.lock"; rm "$TMP/order"
+PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --accept x --repo "$APP" > "$TMP/first" 2>&1 & first=$!
+for _ in $(seq 1 100); do [ -L "$RD/lock" ] && break; sleep 0.1; done
+echo "other withdrawal" > "$RD/withdrawn"; rm "$RD/post.lock"; wait "$first"; eq "approval after a withdrawal: refused" "$?" 1; has "  and says why" "$(cat "$TMP/first")" "was withdrawn in the meantime"; ok "  and nothing is posted" test ! -f "$TMP/order"
+review --post "$TMP/sum.md" --accept x; eq "new approval later: exit 0" "$rc" 0
+ln -s 99999999 "$RD/post.lock"; review --post "$TMP/sum.md" --reject; eq "lock of a stopped post: ignored" "$rc" 0
+ln -s "$$" "$RD/lock"; review --post "$TMP/sum.md" --reject; eq "withdrawal during a round: does not wait" "$rc" 0; ok "  and keeps the lock of the round" test -L "$RD/lock"; rm "$RD/lock"
+mv "$TMP/bin/gh-fast" "$TMP/bin/gh"
+
 # A round that is stopped ends its reviewers and removes the lock.
 rm -f "$RD/bundle/started"
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='echo $$ > pid; sleep 60 & echo $! > child; touch started; wait' PATH="$NOTOOLS" "$REVIEW" 9 --author human --repo "$APP" >/dev/null 2>&1 & first=$!

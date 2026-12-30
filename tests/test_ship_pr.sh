@@ -42,10 +42,11 @@ git -C "$WT" add -A
 git -C "$WT" commit -qm "feat(demo): implement issue 9"
 git -C "$WT" push -q -u origin feat/9-demo
 
-# review <author association> <result> [<commit>]: a review comment for the current code.
+for p in admin write read none; do gh_permission "$p-user" "$p"; done; gh_permission writer2 write
+# review <login> <result> [<commit>]: a review comment for the current code.
 review() {
   local commit="${3:-$(git -C "$WT" rev-parse HEAD)}"
-  printf '{"authorAssociation":"%s","viewerDidAuthor":false,"body":"<!-- factory-review commit=%s result=%s -->\\nok"}' "$1" "$commit" "$2"
+  printf '{"authorAssociation":"MEMBER","author":{"login":"%s"},"body":"<!-- factory-review commit=%s result=%s -->\\nok"}' "$1" "$commit" "$2"
 }
 comments() { jq ".comments = [$1]" "$TMP/gh/pr-view.json" > "$TMP/gh/pr-view.tmp" && mv "$TMP/gh/pr-view.tmp" "$TMP/gh/pr-view.json"; }
 
@@ -75,7 +76,7 @@ EOF
 }
 EOF
   echo '[]' > "$TMP/gh/run-list.json"
-  comments "$(review OWNER approved)"
+  comments "$(review admin-user approved)"
 }
 
 run_dry() {
@@ -107,16 +108,22 @@ MAINSHA="$(git -C "$APP" rev-parse main)"
 # 3b. The independent review must cover the current code
 blocked() { run_dry; eq "$1: exit 1" "$rc" 1; has "$1: named" "$out" "FAIL  REVIEW: $2"; has "$1: resume step" "$out" "NEXT=phase2-review"; }
 write_gh_ok; comments ""; blocked "no review" "no independent review on the PR"
-comments "$(review NONE approved),$(review CONTRIBUTOR approved)"; blocked "review of a stranger" "no independent review on the PR"
-comments "$(review OWNER approved $MAINSHA)"; blocked "review of other code" "the code changed after the independent review"
-comments "$(review OWNER maybe)"; blocked "unknown result" "no independent review on the PR"
-comments "$(review OWNER approved),$(review OWNER rejected)"; blocked "withdrawn approval" "the independent review asks for changes"
-comments "$(review OWNER rejected),$(review OWNER approved)"; run_dry; eq "approved after a rejection: exit 0" "$rc" 0
-comments '{"authorAssociation":"OWNER","body":"I quote: <!-- factory-review commit=0 result=approved -->"}'; blocked "quoted marker" "no independent review on the PR"
-comments "$(review OWNER approved $MAINSHA),$(review COLLABORATOR accepted),$(review NONE approved $MAINSHA)"; run_dry
+comments "$(review read-user approved),$(review none-user approved)"; blocked "review of a stranger" "no independent review on the PR"
+comments "$(review admin-user approved $MAINSHA)"; blocked "review of other code" "the code changed after the independent review"
+comments "$(review admin-user maybe)"; blocked "unknown result" "no independent review on the PR"
+comments "$(review admin-user approved),$(review admin-user rejected)"; blocked "withdrawn approval" "the independent review asks for changes"
+comments "$(review admin-user rejected),$(review admin-user approved)"; run_dry; eq "approved after a rejection: exit 0" "$rc" 0
+comments '{"author":{"login":"admin-user"},"body":"I quote: <!-- factory-review commit=0 result=approved -->"}'; blocked "quoted marker" "no independent review on the PR"
+comments "$(review admin-user approved $MAINSHA),$(review write-user accepted),$(review read-user approved $MAINSHA)"; run_dry
 eq "newer review with accepted remarks: exit 0" "$rc" 0; has "newer review with accepted remarks: shown" "$out" "open remarks accepted on the PR"
-comments '{"authorAssociation":"OWNER","body":"before"},'"$(review OWNER approved)"',{"authorAssociation":"OWNER","body":"Phase 2 Complete"}'; run_dry; eq "between ordinary comments: exit 0" "$rc" 0
-comments '{"authorAssociation":"NONE","viewerDidAuthor":true,"body":"'"$(review X approved | jq -r .body | head -1)"'"}'; run_dry; eq "own comment: exit 0" "$rc" 0
+comments '{"author":{"login":"admin-user"},"body":"before"},'"$(review admin-user approved)"',{"author":null,"body":"Phase 2 Complete"}'; run_dry; eq "between ordinary comments: exit 0" "$rc" 0
+comments "$(review write-user approved)"; run_dry; eq "write permission: exit 0" "$rc" 0
+comments "$(review write-user approved),$(review read-user rejected)"; run_dry; eq "rejection of a stranger does not count: exit 0" "$rc" 0
+comments "$(review write-user rejected),$(review read-user approved)"; blocked "approval of a stranger after a rejection" "the independent review asks for changes"
+comments "$(review nobody approved)"; blocked "permission cannot be read" "could not read the independent review"
+gone="$TMP/gh/api-repos/{owner}/{repo}/collaborators/gone"; mkdir -p "$gone"; echo "gh: gone is not a user (HTTP 404)" > "$gone/permission.json.err"
+comments "$(review writer2 approved),$(review gone rejected)"; run_dry; eq "deleted account does not count: exit 0" "$rc" 0
+comments "$(review ../../x approved)"; blocked "login with a path" "no independent review on the PR"
 
 # 4. WORKTREE fails when untracked file exists
 write_gh_ok

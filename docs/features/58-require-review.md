@@ -45,15 +45,23 @@ The factory reports the result as the commit status `independent-review` on the 
 
 #### Manual testing
 
-1. Open a pull request whose CI has passed, without a review.
-   - Pass: GitHub blocks the merge and shows `independent-review` as expected.
+Steps 1 to 4 run in a test repository with a simulated GitHub. Step 5 runs on GitHub after the merge, because the rule can only be switched on then.
+
+1. Post an approved review.
+   - Pass: The status `independent-review` of the newest commit is "success".
+   - Fail: There is no status, or another one.
+2. Withdraw the approval.
+   - Pass: The status is "failure".
+   - Fail: The status stays "success".
+3. Release a pull request without a terminal, as an agent would.
+   - Pass: The command refuses, and no status is set.
+   - Fail: The pull request is released.
+4. Release a pull request in a terminal and type its number.
+   - Pass: The command shows the changed files first and then sets the status "success" for this commit.
+   - Fail: The files are not shown, or no status is set.
+5. Require the status on `main` and open a pull request whose CI has passed, without a review.
+   - Pass: GitHub blocks the merge until the status is set.
    - Fail: The merge button can be used.
-2. Run the review and post an approved result.
-   - Pass: The merge button can be used.
-   - Fail: Merging is still blocked.
-3. Push another code change.
-   - Pass: Merging is blocked again.
-   - Fail: The merge button can still be used.
 
 #### Unit tests
 

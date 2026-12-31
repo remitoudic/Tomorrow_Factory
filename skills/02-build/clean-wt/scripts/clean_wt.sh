@@ -210,7 +210,7 @@ merged_pr_contains() {
 # True when <head> sits on the merge target's own line of history, so the branch
 # has no commits of its own. A fast-forwarded branch looks the same and is kept.
 has_no_own_commits() {
-  git -C "$MAIN_DIR" rev-list --first-parent "$MERGE_TARGET" 2>/dev/null | grep -x "$1" >/dev/null
+  grep -qx "$1" <<< "$(git -C "$MAIN_DIR" rev-list --first-parent "$MERGE_TARGET" 2>/dev/null)"
 }
 
 # git_refuses <wt>: print why git would not remove this worktree. Checked before
@@ -218,7 +218,7 @@ has_no_own_commits() {
 git_refuses() {
   if [ -f "$(git -C "$1" rev-parse --absolute-git-dir)/locked" ]; then
     printf 'the worktree is locked'
-  elif git -C "$1" ls-files -s | grep '^160000 ' >/dev/null; then
+  elif grep -q '^160000 ' <<< "$(git -C "$1" ls-files -s)"; then
     printf 'it contains git submodules, remove it by hand'
   fi
 }

@@ -147,7 +147,7 @@ fi
 # 4. Mandatory E2E spec check
 e2e_found=0
 if git -C "$WT" rev-parse -q --verify "$BASE_REF" >/dev/null 2>&1; then
-  if git -C "$WT" diff --name-only --diff-filter=AM "${BASE_REF}...HEAD" -- tests/e2e 2>/dev/null | grep -qE "^tests/e2e/(mobile/)?issue_(${ID}|${NUM})_.*\.spec\.(ts|js)$"; then
+  if grep -qE "^tests/e2e/(mobile/)?issue_(${ID}|${NUM})_.*\.spec\.(ts|js)$" <<< "$(git -C "$WT" diff --name-only --diff-filter=AM "${BASE_REF}...HEAD" -- tests/e2e 2>/dev/null)"; then
     e2e_found=1
   fi
 fi

@@ -39,7 +39,7 @@ cd "$WT" || exit 1
 RAN=0 SKIPPED=""
 # run_check <name> <setting> <command>: a blank or comment-only command is not set.
 run_check() {
-  if ! printf '%s\n' "$3" | grep -qvE '^[[:space:]]*(#.*)?$'; then
+  if ! grep -qvE '^[[:space:]]*(#.*)?$' <<< "$3"; then
     [ "$ALL" = 1 ] || die "$2 is not configured, so the $1 check cannot run"
     SKIPPED="${SKIPPED}${SKIPPED:+, }$1 ($2 is not set)"
     return 0

@@ -31,4 +31,6 @@ for cmd in "   " "# pytest"; do
 done
 FACTORY_BACKEND_TEST_CMD="# unit tests
 echo tested" run --backend; has "comment above a command: runs it" "$out" "tested"
+FACTORY_BACKEND_TEST_CMD="echo tested
+$(yes '# a comment that makes this command very long' | head -n 2000)" run --backend; has "very long command: runs it" "$out" "TESTS OK (9): 1 check(s) passed"
 finish

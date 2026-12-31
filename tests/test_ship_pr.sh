@@ -104,6 +104,16 @@ run_dry
 eq "REVIEW fails: exit 1" "$rc" 1
 has "REVIEW fails: named" "$out" "FAIL  REVIEW:"
 
+# 3a. Texts that are longer than the buffer of a pipe
+write_gh_ok
+yes 'one more line of a long issue' | head -n 20000 > "$TMP/long.txt"  # Too long for an argument on Linux.
+jq --rawfile more "$TMP/long.txt" '.comments[0].body += "\n" + $more' "$TMP/gh/issue-view.json" > "$TMP/gh/issue-view.tmp" && mv "$TMP/gh/issue-view.tmp" "$TMP/gh/issue-view.json" \
+  || fail "long issue: could not be prepared"
+run_dry; eq "long issue: exit 0" "$rc" 0
+cp -R "$ROOT/skills" "$TMP/skills"
+printf '#!/bin/bash\necho "PREFLIGHT OK"; yes "one more line of the preflight" | head -n 20000\n' > "$TMP/skills/04-ship/issue-solving/scripts/wt_preflight.sh"
+write_gh_ok; out="$("$TMP/skills/04-ship/issue-shipping/scripts/ship_pr.sh" 9 --dry-run --repo "$APP" 2>&1)"; has "long preflight output: gate is open" "$out" "ok    preflight"
+
 MAINSHA="$(git -C "$APP" rev-parse main)"
 # 3b. The independent review must cover the current code
 blocked() { run_dry; eq "$1: exit 1" "$rc" 1; has "$1: named" "$out" "FAIL  REVIEW: $2"; has "$1: resume step" "$out" "NEXT=phase2-review"; }

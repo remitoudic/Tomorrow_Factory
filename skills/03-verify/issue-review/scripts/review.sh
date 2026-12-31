@@ -79,7 +79,7 @@ BR="$(find_branch "$MAIN" "$ID")"
 REF="refs/heads/$BR"
 git rev-parse -q --verify "$REF" >/dev/null || REF="refs/remotes/origin/$BR"
 HEAD_SHA="$(git rev-parse "$REF^{commit}")"
-WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}')"
+WT="$(awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}' <<< "$(git worktree list --porcelain)")"
 if [ "$REJECT" = 0 ] && [ -n "$WT" ] && [ -n "$(git -C "$WT" status --porcelain -- . ":(exclude)docs/testing/issue_${ID}_manual_checks")" ]; then
   die "uncommitted or untracked files in $WT; commit them first, because reviewers only see commits"
 fi

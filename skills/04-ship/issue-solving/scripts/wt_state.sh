@@ -72,12 +72,12 @@ if [ -n "$BR" ]; then
   E2E_SPEC="$(git ls-tree -r --name-only "$REF" tests/e2e 2>/dev/null | grep -E "^tests/e2e/(mobile/)?issue_(${ID}|${NUM})_.*\.spec\.(ts|js)$" | head -n 1 || true)"
   for rdir in "docs/testing/issue_${ID}_manual_checks" "docs/testing/issue_${NUM}_manual_checks"; do
     REPORT_FILES="$(git ls-tree -r --name-only "origin/$BR" "$rdir" 2>/dev/null || true)"
-    if printf '%s\n' "$REPORT_FILES" | grep -qE '(report|bericht)\.md$' && printf '%s\n' "$REPORT_FILES" | grep -q '\.pdf$'; then
+    if grep -qE '(report|bericht)\.md$' <<< "$REPORT_FILES" && grep -q '\.pdf$' <<< "$REPORT_FILES"; then
       REPORT=1
       break
     fi
     LOCAL_REPORT="$(git ls-tree -r --name-only "$REF" "$rdir" 2>/dev/null || true)"
-    if printf '%s\n' "$LOCAL_REPORT" | grep -qE '(report|bericht)\.md$' && printf '%s\n' "$LOCAL_REPORT" | grep -q '\.pdf$'; then
+    if grep -qE '(report|bericht)\.md$' <<< "$LOCAL_REPORT" && grep -q '\.pdf$' <<< "$LOCAL_REPORT"; then
       REPORT_LOCAL=1
     fi
   done
@@ -131,7 +131,8 @@ if [ -d "$WT" ]; then
   fi
 fi
 
-if printf '%s\n' "$COMMENTS_TEXT" | grep -Eq "Manual Verification for Issue #(${ID}|${NUM})\b|issue_(${ID}|${NUM})_manual_checks"; then
+# No pipe into grep -q: it stops at the first match, and pipefail then reports the broken pipe.
+if grep -Eq "Manual Verification for Issue #(${ID}|${NUM})\b|issue_(${ID}|${NUM})_manual_checks" <<< "$COMMENTS_TEXT"; then
   COMMENT=1
 fi
 

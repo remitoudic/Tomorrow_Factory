@@ -89,6 +89,26 @@ write_gh_ok
 run_dry
 eq "all gates pass: exit 0" "$rc" 0
 has "all gates pass: summary" "$out" "ALL GATES PASS"
+ok "dry run: sets no status" test ! -f "$TMP/gh/statuses"
+# A status of an older result does not count as a CI check. The REVIEW gate reads the review.
+for s in PENDING FAILURE SUCCESS; do
+  jq --arg s $s '.statusCheckRollup += [{"__typename":"StatusContext","context":"independent-review","state":$s}]' "$TMP/gh/pr-view.json" > "$TMP/w" && mv "$TMP/w" "$TMP/gh/pr-view.json"
+  run_dry; has "review status $s: no effect on CI" "$out" "ok    CI checks green (1 passed)"; write_gh_ok
+done
+
+# 1b. A posted report sets the review status on its commit.
+echo '{"nameWithOwner":"example/repo"}' > "$TMP/gh/repo-view.json"; : > "$TMP/gh/api---paginate.json"
+echo '"https://github.com/example/repo/issues/9#issuecomment-5"' > "$TMP/gh/issue-comment.json"
+post() { rm -f "$TMP/gh/statuses"; out="$(cd "$WT" && "$SK/post_report.sh" 9 docs/testing/issue_9_manual_checks 2>&1)"; status="$(cat "$TMP/gh/statuses" 2>/dev/null)"; }
+sha="$(git -C "$WT" rev-parse HEAD)"
+post; has "report posted" "$out" "issuecomment-5"; eq "report: status approved" "$status" "$sha -f state=success -f context=independent-review -f description=Approved"
+comments "$(review admin-user rejected)"; post; has "report: status rejected" "$status" "$sha -f state=failure"
+comments "$(review admin-user approved "$(git -C "$APP" rev-parse main)")"; post; eq "report, review of other code: no status" "$status" ""
+# withdraw: what another session does at this moment.
+withdraw() { echo "sed 's/result=approved/result=rejected/' '$TMP/gh/pr-view.json' > '$TMP/w2' && cp '$TMP/w2' '$TMP/gh/pr-view.json'"; }
+comments "$(review admin-user approved)"; withdraw > "$TMP/gh/on-status"; post; has "withdrawn while the report sets the status: failure comes last" "$(tail -n 1 <<< "$status")" "state=failure"
+comments ""; post; eq "report without a review: no status" "$status" ""; hasnt "  and no warning" "$out" "WARN: could not"
+comments "$(review read-user approved)"; post; eq "report, approval of a stranger: no status" "$status" ""
 
 # 2. STATE fails when issue verification comment is missing
 write_gh_ok
@@ -206,7 +226,7 @@ cat > "$TMP/bin/gh" <<GH
 #!/bin/bash
 f="$TMP/gh/pr-view.json"
 case "\$*" in
-  "pr merge"*) echo "\$*" > "$TMP/merged"; jq '.state = "MERGED" | .mergeCommit = {oid: "abc"}' "\$f" > "\$f.tmp"; mv "\$f.tmp" "\$f"; exit 0 ;;
+  "pr merge"*) [ ! -f "$TMP/merge-later" ] || { . "$TMP/merge-later"; rm "$TMP/merge-later"; exit 1; }; echo "\$*" > "$TMP/merged"; jq '.state = "MERGED" | .mergeCommit = {oid: "abc"}' "\$f" > "\$f.tmp"; mv "\$f.tmp" "\$f"; exit 0 ;;
   *statusCheckRollup*) [ -f "$TMP/read-once" ] || { touch "$TMP/read-once"; exec "$TMP/bin/gh-json" "\$@"; }
     [ ! -f "$TMP/fail-late" ] || { jq '.statusCheckRollup[0].conclusion = "FAILURE"' "\$f" > "\$f.tmp"; mv "\$f.tmp" "\$f"; } ;;
 esac
@@ -228,8 +248,23 @@ exec "$TMP/bin/gh-late" "\$@"
 GH
 chmod +x "$TMP/bin/gh"; out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
 eq "review withdrawn after the gate: exit 1" "$rc" 1; has "review withdrawn after the gate: named" "$out" "the independent review changed"; ok "review withdrawn after the gate: not merged" test ! -f "$TMP/merged"
-mv "$TMP/bin/gh-late" "$TMP/bin/gh"; write_gh_ok
+has "review withdrawn after the gate: the status is failure" "$(tail -n 1 "$TMP/gh/statuses")" "state=failure"
+mv "$TMP/bin/gh-late" "$TMP/bin/gh"; write_gh_ok; touch "$TMP/merge-later"
 out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
-eq "all green: exit 0" "$rc" 0
+eq "all green, GitHub sees the status late: exit 0" "$rc" 0
+has "all green: sets the review status" "$(cat "$TMP/gh/statuses")" "$(git -C "$WT" rev-parse HEAD) -f state=success -f context=independent-review"
 has "all green: merges the checked commit" "$(cat "$TMP/merged" 2>/dev/null)" "--squash --match-head-commit $(git -C "$WT" rev-parse HEAD)"
+last_status() { tail -n 1 "$TMP/gh/statuses"; }
+ship() { rm -f "$TMP/merged" "$TMP/gh/statuses"; out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?; }
+write_gh_ok; withdraw > "$TMP/gh/on-status"; ship
+eq "withdrawn while the status is set: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and the status is failure" "$(last_status)" "state=failure"
+write_gh_ok; withdraw > "$TMP/merge-later"; ship
+eq "withdrawn between two attempts: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and the status is failure" "$(last_status)" "state=failure"
+write_gh_ok; echo "touch '$TMP/fail-late'" > "$TMP/merge-later"; ship; rm "$TMP/fail-late"
+eq "check fails between two attempts: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and says why" "$out" "FAIL  CHECKS: not green: validate"
+write_gh_ok; comments "$(review admin-user rejected)"; ship; eq "rejected: exit 1" "$rc" 1; has "  and the status is failure" "$(last_status)" "state=failure"
+rm -f "$TMP/merged"; write_gh_ok; touch "$TMP/gh/statuses.err" "$TMP/merge-later"
+out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?
+eq "status refused and merge refused: exit 1" "$rc" 1; has "  and says why" "$out" "could not set the status independent-review"; ok "  and does not try again" test ! -f "$TMP/merged"
+write_gh_ok; out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; eq "status refused, not required: merged" "$?" 0
 finish

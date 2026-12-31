@@ -85,7 +85,9 @@ if [ "$(field reviewDecision)" = CHANGES_REQUESTED ]; then gate REVIEW "changes 
 case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
   approved) ok "independent review approved" ;;
   accepted) ok "independent review finished, open remarks accepted on the PR" ;;
-  rejected) gate REVIEW "the independent review asks for changes" ;;
+  rejected)
+    gate REVIEW "the independent review asks for changes"
+    [ "$DRY" = 1 ] || publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID" || true ;;
   outdated) gate REVIEW "the code changed after the independent review; run: factory review $ID" ;;
   missing) gate REVIEW "no independent review on the PR (only results of people with write access count); run: factory review $ID" ;;
   *) gate REVIEW "could not read the independent review" ;;
@@ -141,8 +143,8 @@ read_ci() {
   CI=none
   # Only GitHub Actions checks have a workflowName. Deployment previews and other
   # commit statuses must be green too, but they do not count as CI.
-  # Of an optional workflow, only a real failure counts.
-  checks="$(gh pr view "$PR" --json statusCheckRollup -q "$OPTIONAL"' [.statusCheckRollup[]? | {o: ((.workflowName // "") | optional), w: (.workflowName // ""), a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $open | [$open[] | select(.o and (.r | IN("CANCELLED", "PENDING")))] as $later | ($open - $later) as $bad | map(select(.o | not)) as $ci | "\(length) \([$ci[] | select(.a)] | length) \([$ci[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))\n\([$later[].n] | join(", "))\n\([$later[] | select(.r == "CANCELLED") | .w] | unique | join(","))"' 2>/dev/null)"
+  # Of an optional workflow, only a real failure counts. The REVIEW gate checks the review itself.
+  checks="$(gh pr view "$PR" --json statusCheckRollup -q "$OPTIONAL"' [.statusCheckRollup[]? | select((.context // "") != "independent-review") | {o: ((.workflowName // "") | optional), w: (.workflowName // ""), a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $open | [$open[] | select(.o and (.r | IN("CANCELLED", "PENDING")))] as $later | ($open - $later) as $bad | map(select(.o | not)) as $ci | "\(length) \([$ci[] | select(.a)] | length) \([$ci[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))\n\([$later[].n] | join(", "))\n\([$later[] | select(.r == "CANCELLED") | .w] | unique | join(","))"' 2>/dev/null)"
   { read -r total actions passed bad names; read -r later; read -r CANCELLED_WORKFLOWS; } <<EOF
 $checks
 EOF
@@ -201,13 +203,24 @@ if [ "$DRY" = 1 ]; then say "ALL GATES PASS (dry run, nothing merged)"; exit 0; 
 # A check may have started or failed while the other gates ran.
 read_ci
 [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
-# The review may have been withdrawn.
-case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
-  approved|accepted) ;;
-  *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
-esac
-gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
-RC=$?
+# A rule of the repository can require the status of the review. GitHub may need a moment to see it.
+TRIES=1
+if publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID"; then TRIES=3; fi
+while :; do
+  # The review may have been withdrawn.
+  case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+    approved|accepted) ;;
+    *) gate REVIEW "the independent review changed while the gates ran"; publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID" || true
+      say "NOT MERGED"; exit 1 ;;
+  esac
+  gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+  RC=$?
+  TRIES=$((TRIES - 1))
+  [ "$RC" != 0 ] && [ "$TRIES" -gt 0 ] && [ "$(field state)" != MERGED ] || break
+  sleep 3
+  read_ci
+  [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
+done
 [ "$(field state)" = MERGED ] || { say "NOT MERGED (gh exit $RC)"; exit 1; }
 SHA="$(gh pr view "$PR" --json mergeCommit -q .mergeCommit.oid)"
 say "MERGED $URL as $SHA"

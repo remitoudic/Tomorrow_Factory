@@ -47,6 +47,9 @@ fake_gh_json() {
   mkdir -p "$TMP/gh"
   cat > "$TMP/bin/gh" <<GH
 #!/bin/bash
+# A commit status is written to $TMP/gh/statuses, or refused when statuses.err exists.
+# on-status runs once, right after a status is set.
+case "\$*" in "api repos/{owner}/{repo}/statuses/"*) [ ! -f "$TMP/gh/statuses.err" ] || exit 1; echo "\$*" | sed 's#.*/statuses/##' >> "$TMP/gh/statuses"; [ ! -f "$TMP/gh/on-status" ] || { mv "$TMP/gh/on-status" "$TMP/gh/hook"; . "$TMP/gh/hook"; }; exit 0 ;; esac
 f="$TMP/gh/\$1-\$2.json"; q=.
 while [ \$# -gt 0 ]; do case "\$1" in -q|--jq) q="\$2"; shift ;; esac; shift; done
 [ ! -f "\$f.err" ] || { cat "\$f.err" >&2; exit 1; }

@@ -67,6 +67,20 @@ If a reviewer still asks for changes because of findings that you proved wrong o
 
 If a review finds a serious defect in code whose approval is already posted, withdraw it with `--post <summary-file> --reject`. The newest result counts, and only results of people who can write to the repository.
 
+## Require the Review on GitHub
+
+Each posted result also sets the commit status `independent-review` on the pull request: passed for an approval or accepted remarks, failed after `--reject`. `post_report.sh` and `ship_pr.sh` set it again when only a test report was added. To block the merge button until the review covers the current code, add `independent-review` to the required status checks of the default branch. Do this only when the user asks for it.
+
+The rule then applies to every pull request, also to a small text correction without an issue. The owner can release such a pull request after looking at it:
+
+```bash
+factory review --release <pr> --reason "<text>"
+```
+
+A withdrawal does not reach commits that are no longer part of the branch, for example after a rebase. Do not push such a commit again.
+
+**Never run `--release` yourself, and never set this status by hand.** The command asks a person for confirmation in a terminal. Tell the user the command instead. The rule prevents mistakes; it does not stop someone with write access who sets the status on purpose.
+
 ## No Tool Available
 
 Let a fresh agent without your history do the review, for example a subagent. It must use another model than the one that wrote the code:

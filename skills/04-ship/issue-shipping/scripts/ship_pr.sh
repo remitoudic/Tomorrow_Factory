@@ -131,22 +131,29 @@ else
 fi
 
 # 6. CI checks & mergeability
+# optional: true for a workflow in FACTORY_OPTIONAL_WORKFLOWS (a jq function).
+export FACTORY_OPTIONAL_WORKFLOWS="${FACTORY_OPTIONAL_WORKFLOWS:-}"
+OPTIONAL='def optional: . as $name | $name != "" and (env.FACTORY_OPTIONAL_WORKFLOWS | split(",") | map(gsub("^\\s+|\\s+$"; "")) | any(. == $name));'
 # Reads the checks and the workflow runs of the PR head, then sets CI_MSG and CI:
 # green, bad (unfinished or failed), or none (no usable result yet).
 read_ci() {
-  local checks runs total actions passed bad names run_bad run_names
+  local checks runs total actions passed bad names later run_bad run_names run_later
   CI=none
   # Only GitHub Actions checks have a workflowName. Deployment previews and other
   # commit statuses must be green too, but they do not count as CI.
-  checks="$(gh pr view "$PR" --json statusCheckRollup -q '[.statusCheckRollup[]? | {a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $bad | "\(length) \([.[] | select(.a)] | length) \([.[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))"' 2>/dev/null)"
-  # A workflow can be queued, or fail to start, without any visible check. Every
-  # unfinished run blocks. Of the finished runs of a workflow and event, the newest
-  # one counts, but a skipped run never replaces an older result.
-  runs="$(gh run list --commit "$HEAD_SHA" --limit 100 --json databaseId,workflowDatabaseId,workflowName,event,status,conclusion -q '[group_by([.workflowDatabaseId, .event])[] | (map(select(.status == "completed" and .conclusion != "skipped")) | max_by(.databaseId)) as $last | .[] | select(.status != "completed" or (.databaseId == $last.databaseId and (.conclusion | IN("success", "neutral") | not))) | (.workflowName // "?")] | "\(length) \(join(", "))"' 2>/dev/null)"
-  read -r total actions passed bad names <<EOF
+  # Of an optional workflow, only a real failure counts.
+  checks="$(gh pr view "$PR" --json statusCheckRollup -q "$OPTIONAL"' [.statusCheckRollup[]? | {o: ((.workflowName // "") | optional), w: (.workflowName // ""), a: ((.workflowName // "") != ""), n: ((.name // .context // "?") | gsub("\\s+"; " ")), r: (if (.conclusion // "") != "" then .conclusion else (.state // "PENDING") end)}] | [.[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not)] as $open | [$open[] | select(.o and (.r | IN("CANCELLED", "PENDING")))] as $later | ($open - $later) as $bad | map(select(.o | not)) as $ci | "\(length) \([$ci[] | select(.a)] | length) \([$ci[] | select(.a and .r == "SUCCESS")] | length) \($bad | length) \([$bad[].n] | join(", "))\n\([$later[].n] | join(", "))\n\([$later[] | select(.r == "CANCELLED") | .w] | unique | join(","))"' 2>/dev/null)"
+  { read -r total actions passed bad names; read -r later; read -r CANCELLED_WORKFLOWS; } <<EOF
 $checks
 EOF
-  read -r run_bad run_names <<EOF
+  export CANCELLED_WORKFLOWS
+  # A workflow can be queued, or fail to start, without any visible check. Every
+  # unfinished run blocks. Of the finished runs of a workflow and event, the newest
+  # one counts, but a skipped run never replaces an older result. A run whose job never got
+  # a machine is a failure here, so a failed optional run is only ignored when its check says
+  # that it was cancelled. The second line names the optional runs that are not waited for.
+  runs="$(gh run list --commit "$HEAD_SHA" --limit 100 --json databaseId,workflowDatabaseId,workflowName,event,status,conclusion -q "$OPTIONAL"' [group_by([.workflowDatabaseId, .event])[] | (map(select(.status == "completed" and .conclusion != "skipped")) | max_by(.databaseId)) as $last | .[] | select(.status != "completed" or (.databaseId == $last.databaseId and (.conclusion | IN("success", "neutral") | not))) | (.workflowName // "?") as $w | {w: $w, later: (($w | optional) and (.status != "completed" or .conclusion == "cancelled" or (.conclusion == "failure" and (env.CANCELLED_WORKFLOWS | split(",") | any(. == $w)))))}] | (map(select(.later | not).w)) as $bad | "\($bad | length) \($bad | join(", "))\n\(map(select(.later).w) | unique | join(", "))"' 2>/dev/null)"
+  { read -r run_bad run_names; read -r run_later; } <<EOF
 $runs
 EOF
   case "${total:-x}${actions:-x}${passed:-x}${bad:-x}" in *[!0-9]*) CI_MSG="could not read checks"; return ;; esac
@@ -155,7 +162,7 @@ EOF
   elif [ "$run_bad" -gt 0 ]; then CI=bad; CI_MSG="workflow not finished or failed: $run_names"
   elif [ "$actions" = 0 ]; then CI_MSG="no CI checks ran on this PR; create a CI workflow for pull requests first, then let it pass"
   elif [ "$passed" = 0 ]; then CI_MSG="all $actions CI check(s) were skipped"
-  else CI=green; CI_MSG="CI checks green ($passed passed)"; fi
+  else later="${later:-$run_later}"; CI=green; CI_MSG="CI checks green ($passed passed${later:+; not waited for: $later})"; fi
 }
 # Checks register one by one after a push, so watch for the whole waiting time and
 # stop early only for an unfinished or failed check.

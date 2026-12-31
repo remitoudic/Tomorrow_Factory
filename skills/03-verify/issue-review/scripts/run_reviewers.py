@@ -46,8 +46,8 @@ KNOWN = {
 VERDICT_RE = re.compile(r"[*_`\s]*VERDICT:[*_`\s]*(approved?|changes needed)[*_`.\s]*", re.IGNORECASE)
 COMPANIES = (
     ("anthropic", r"anthropic|claude|opus|sonnet|haiku|fable"), ("xai", r"\bx-?ai\b|grok"), ("google", r"google|gemini|gemma"),
-    ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek"), ("mistral", r"mistral|codestral|devstral"),
-    ("meta", r"(?<!o)llama"), ("alibaba", r"qwen"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
+    ("openai", r"openai|gpt|codex|\bo[0-9]"), ("deepseek", r"deepseek|\bjanus"), ("mistral", r"mistral|mixtral|pixtral|magistral|ministral|voxtral|mathstral|codestral|devstral"),
+    ("meta", r"(?<!o)llama"), ("alibaba", r"qwen|qwq|qvq"), ("moonshot", r"kimi|moonshot"), ("zhipu", r"\bglm"), ("cursor", r"composer"),
     ("amazon", r"amazon|\bnova\b|\btitan\b"), ("cohere", r"cohere|\bcommand\b"), ("microsoft", r"microsoft|\bphi\b"),
     ("nvidia", r"nvidia|nemotron"), ("ibm", r"\bibm\b|granite"), ("minimax", r"minimax"),
 )
@@ -62,9 +62,10 @@ SERVICES = HOSTS | {"openrouter", "router", "ollama", "bedrock", "vertex", "azur
                     "deepinfra", "cerebras", "replicate", "vercel", "gateway", "litellm", "lmstudio", "models"}
 # Words that say nothing about who made a model.
 SIZES = {"plus", "mini", "nano", "medium", "high", "xhigh", "low", "max", "fast", "turbo", "instruct", "thinking", "preview",
-         "latest", "beta", "exp", "free"}
+         "latest", "beta", "exp", "free", "batch", "tee", "nitro", "online", "floor", "extended", "it",
+         "vl", "vision", "reasoning", "experimental", "fp", "code"}
 # These names are other models than the main line of their company.
-FAMILIES = {"mixtral", "pixtral", "magistral", "ministral", "voxtral", "codestral", "devstral", "qwq", "qvq", "janus"}
+FAMILIES = {"mixtral", "pixtral", "magistral", "ministral", "voxtral", "mathstral", "codestral", "devstral", "qwq", "qvq", "janus"}
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -118,6 +119,12 @@ def same_model(one, other):
     """True for the same model line. Versions do not count: they share most of their weaknesses.
 
     Names from different tools differ a lot. In doubt this returns True, the safe mistake."""
+    # The same name with other separators, for example with the company before it.
+    full = [re.sub(r"[^a-z0-9]", "", m.lower()) for m in (one, other)]
+    last = [re.sub(r"[^a-z0-9]", "", m.lower().rsplit("/", 1)[-1]) for m in (one, other)]
+    if full[0] == full[1] or any(
+            len(last[i]) > 4 and own_words((one, other)[i].rsplit("/", 1)[-1]) and last[i] in full[1 - i] for i in (0, 1)):
+        return True
     names, listed = (one.lower(), other.lower()), {key for key, _ in COMPANIES}
     makers = [company(m) for m in names]
     known = [maker in listed for maker in makers]
@@ -126,13 +133,17 @@ def same_model(one, other):
         a, b = ((LINES | FAMILIES) & w for w in words)
         # A name such as "Mistral" alone can mean each of its models.
         exact = all(w & (LINES | FAMILIES | SIZES) or re.search(r"[0-9]", m) for w, m in zip(words, names))
-        if makers[0] != makers[1] or (exact and a & FAMILIES != b & FAMILIES):
+        # A model built on another one names both: nvidia/llama-3.1-nemotron-70b-instruct.
+        kin = [{maker} | {key for key, pattern in COMPANIES if re.search(pattern, name.rsplit("/", 1)[-1])}
+               for maker, name in zip(makers, names)]
+        if not kin[0] & kin[1] or (exact and a & FAMILIES != b & FAMILIES):
             return False
         return a <= b or b <= a
     if any(known):
-        return makers[known.index(False)] in words[known.index(True)]
+        unknown = known.index(False)
+        return bool(set(own_words(names[unknown].rsplit("/", 1)[-1]) or [makers[unknown]]) & words[1 - unknown])
     a, b = (set(own_words(m)) for m in names)
-    return bool(a & b) if a and b else bool(words[0] & words[1])
+    return bool(a & b) if a and b else bool((words[0] & words[1]) - SERVICES)
 
 
 def authors():

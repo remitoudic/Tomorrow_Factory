@@ -151,4 +151,13 @@ out="$("$CLEAN" --apply)"
 ok "path with spaces: worktree removed" test ! -e "$Q/wt-1"
 eq "path with spaces: branch removed" "$(git branch --list feat/1-demo)" ""
 ok "path with spaces: main checkout and the other worktree stay" test -f "$Q/my app/init.txt" -a -f "$Q/wt-2/work2.txt"
+# A branch without commits in a project with a history that is longer than the buffer of a pipe.
+new_repo "$TMP/long"; cd "$TMP/long/app" || exit 1
+{ for i in $(seq 1 3000); do
+    printf 'commit refs/heads/long\ncommitter t <t@example.com> %s +0000\ndata 1\nx\n' "$((1700000000 + i))"
+    [ "$i" != 1 ] || echo "from refs/heads/main^0"
+  done; } | git fast-import --quiet
+git merge -q --ff-only long; git push -q origin main; git branch -q -D long
+"$SK/wt_up.sh" 1 demo --worktree-only >/dev/null; out="$("$CLEAN" --dry-run)"
+has "long history, no commits: kept" "$out" "KEEP $TMP/long/wt-1 (feat/1-demo): no commits yet"
 finish

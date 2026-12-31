@@ -106,7 +106,8 @@ has "REVIEW fails: named" "$out" "FAIL  REVIEW:"
 
 # 3a. Texts that are longer than the buffer of a pipe
 write_gh_ok
-jq --arg more "$(yes 'one more line of a long issue' | head -n 20000)" '.comments[0].body += "\n" + $more' "$TMP/gh/issue-view.json" > "$TMP/gh/issue-view.tmp" && mv "$TMP/gh/issue-view.tmp" "$TMP/gh/issue-view.json" \
+yes 'one more line of a long issue' | head -n 20000 > "$TMP/long.txt"  # Too long for an argument on Linux.
+jq --rawfile more "$TMP/long.txt" '.comments[0].body += "\n" + $more' "$TMP/gh/issue-view.json" > "$TMP/gh/issue-view.tmp" && mv "$TMP/gh/issue-view.tmp" "$TMP/gh/issue-view.json" \
   || fail "long issue: could not be prepared"
 run_dry; eq "long issue: exit 0" "$rc" 0
 cp -R "$ROOT/skills" "$TMP/skills"

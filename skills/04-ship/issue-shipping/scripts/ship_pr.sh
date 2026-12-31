@@ -92,7 +92,7 @@ case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
 esac
 
 # 3. Worktree matches PR head & branch is up to date
-WT="$(git worktree list --porcelain | awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}')"
+WT="$(awk -v b="refs/heads/$BR" '/^worktree /{w=substr($0,10)} /^branch /{if($2==b){print w;exit}}' <<< "$(git worktree list --porcelain)")"
 if [ -z "$WT" ]; then
   gate WORKTREE "no worktree has $BR checked out"
 else

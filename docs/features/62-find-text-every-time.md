@@ -16,6 +16,7 @@ type: bug
   - `wt_state.sh` finds the posted report in an issue with more than 20,000 lines.
   - `ship_pr.sh` finds `PREFLIGHT OK` also when the preflight prints a very long text.
   - `wt_test.sh` still tells an empty test command from a real one, also for a very long command.
+  - `clean_wt.sh` keeps a worktree without commits also in a project with a long history.
   - No script that uses `pipefail` contains a pipe into `grep -q`. A test checks this.
 
 ## 3. Implementation plan

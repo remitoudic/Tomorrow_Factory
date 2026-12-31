@@ -297,25 +297,35 @@ set_review_status() {
     || { warn "could not set the status independent-review on GitHub; the posted review stays valid"; return 1; }
 }
 
+# withdraw_status <repo> <commit> <id>: sets the status to failure on this commit and on the earlier
+# commits of the branch with the same code, such as the one before a test report was added.
+withdraw_status() {
+  local commit try rc=0
+  for commit in "$2" $(git -C "$1" rev-list "$(review_base "$1")..$2" 2>/dev/null); do
+    [ "$commit" = "$2" ] || review_covers "$1" "$2" "$commit" "$3" || continue
+    for try in 1 2 3; do
+      if set_review_status "$1" "$commit" failure "Changes needed"; then break; fi
+      if [ "$try" = 3 ]; then rc=1; else sleep 1; fi
+    done
+  done
+  return "$rc"
+}
+
 # publish_review <repo> <pr> <commit> <id>: sets the status from the newest posted review. Without
 # a review of this code nothing is set, and a rule that requires the status blocks the merge.
-# A withdrawal posts its comment before its status. So the review is read again after the status
+# A withdrawal posts its comment before its status. So the review is read again after "success"
 # is set: either this sees the withdrawal, or the status of the withdrawal comes later.
 publish_review() {
-  local now shown=""
-  while :; do
-    now="$(review_status "$@")"
-    [ "$now" != "$shown" ] || return 0
-    case "$now" in
-      approved) set_review_status "$1" "$3" success "Approved" || return 1 ;;
-      accepted) set_review_status "$1" "$3" success "Finished, open remarks accepted" || return 1 ;;
-      rejected) set_review_status "$1" "$3" failure "Changes needed" || return 1 ;;
-      unknown)
-        # A status that was just set cannot be confirmed, so it must not stay.
-        [ -z "$shown" ] || set_review_status "$1" "$3" failure "The review could not be read again" || true
-        warn "could not read the independent review"; return 1 ;;
-      *) [ -z "$shown" ] || set_review_status "$1" "$3" failure "No review of this code"; return 0 ;;
-    esac
-    shown="$now"
-  done
+  local text
+  case "$(review_status "$@")" in
+    approved) text="Approved" ;;
+    accepted) text="Finished, open remarks accepted" ;;
+    rejected) withdraw_status "$1" "$3" "$4"; return ;;
+    unknown) warn "could not read the independent review, so its status is not set"; return 1 ;;
+    *) return 0 ;;
+  esac
+  set_review_status "$1" "$3" success "$text" || return 1
+  case "$(review_status "$@")" in approved|accepted) return 0 ;; esac
+  # Withdrawn, or not certain.
+  withdraw_status "$1" "$3" "$4"
 }

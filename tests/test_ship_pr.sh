@@ -259,7 +259,9 @@ ship() { rm -f "$TMP/merged" "$TMP/gh/statuses"; out="$(FACTORY_DEPLOY_WORKFLOW=
 write_gh_ok; withdraw > "$TMP/gh/on-status"; ship
 eq "withdrawn while the status is set: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and the status is failure" "$(last_status)" "state=failure"
 write_gh_ok; withdraw > "$TMP/merge-later"; ship
-eq "withdrawn between two attempts: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"
+eq "withdrawn between two attempts: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and the status is failure" "$(last_status)" "state=failure"
+write_gh_ok; echo "touch '$TMP/fail-late'" > "$TMP/merge-later"; ship; rm "$TMP/fail-late"
+eq "check fails between two attempts: exit 1" "$rc" 1; ok "  and not merged" test ! -f "$TMP/merged"; has "  and says why" "$out" "FAIL  CHECKS: not green: validate"
 write_gh_ok; comments "$(review admin-user rejected)"; ship; eq "rejected: exit 1" "$rc" 1; has "  and the status is failure" "$(last_status)" "state=failure"
 rm -f "$TMP/merged"; write_gh_ok; touch "$TMP/gh/statuses.err" "$TMP/merge-later"
 out="$(FACTORY_DEPLOY_WORKFLOW=none.yml "$SHIP" 9 --repo "$APP" 2>&1)"; rc=$?

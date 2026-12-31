@@ -77,6 +77,8 @@ The rule then applies to every pull request, also to a small text correction wit
 factory review --release <pr> --reason "<text>"
 ```
 
+A withdrawal does not reach commits that are no longer part of the branch, for example after a rebase. Do not push such a commit again.
+
 **Never run `--release` yourself, and never set this status by hand.** The command asks a person for confirmation in a terminal. Tell the user the command instead. The rule prevents mistakes; it does not stop someone with write access who sets the status on purpose.
 
 ## No Tool Available

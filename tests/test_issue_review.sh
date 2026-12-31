@@ -213,6 +213,14 @@ echo more >> "$APP/README"; commit "$APP" third; git -C "$APP" push -q origin ma
 other "change moved to a similar place, and a rebase"
 at=0123456789012345678901234567890123456789; other "unknown commit"
 
+# Withdrawn on another machine, right after this one sets the status.
+commit "$WT" again; pr; git -C "$WT" commit -q --allow-empty -m "same code"; pr; gh_permission admin-user admin
+FACTORY_REVIEWERS=cursor FACTORY_REVIEWER_CURSOR_MODEL=composer-2 review; new="$(git -C "$WT" rev-parse HEAD)"; same="$(git -C "$WT" rev-parse HEAD~1)"; other="$(git -C "$WT" rev-parse HEAD~2)"
+printf 'jq %s "%s" > "%s" && cp "%s" "%s"\n' "'.comments = [{author: {login: \"admin-user\"}, body: \"<!-- factory-review commit=$new result=rejected -->\"}]'" "$TMP/gh/pr-view.json" "$TMP/w3" "$TMP/w3" "$TMP/gh/pr-view.json" > "$TMP/gh/on-status"
+rm -f "$TMP/gh/statuses"; review --post "$TMP/sum.md"; eq "withdrawn on another machine: exit 0" "$rc" 0; has "  and says so" "$out" "was withdrawn in the meantime"
+has "  and the status is failure" "$(grep "^$new" "$TMP/gh/statuses" | tail -n 1)" "state=failure"
+has "  also on the commit before with the same code" "$(cat "$TMP/gh/statuses")" "$same -f state=failure"; hasnt "  but not on other code" "$(cat "$TMP/gh/statuses")" "$other"
+
 # Release a pull request without a review.
 cat > "$TMP/gh/pr-view.json" <<'EOF'
 {"state":"OPEN","headRefOid":"0123456789012345678901234567890123456789","title":"Fix a typo\u001b[2J","url":"https://github.com/example/repo/pull/7","author":{"login":"someone"},"additions":1,"deletions":1,"changedFiles":1,"files":[{"path":"README.md"}]}

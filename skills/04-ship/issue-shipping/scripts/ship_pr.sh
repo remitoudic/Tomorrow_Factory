@@ -210,13 +210,16 @@ while :; do
   # The review may have been withdrawn.
   case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
     approved|accepted) ;;
-    *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
+    *) gate REVIEW "the independent review changed while the gates ran"; publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID" || true
+      say "NOT MERGED"; exit 1 ;;
   esac
   gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
   RC=$?
   TRIES=$((TRIES - 1))
   [ "$RC" != 0 ] && [ "$TRIES" -gt 0 ] && [ "$(field state)" != MERGED ] || break
   sleep 3
+  read_ci
+  [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
 done
 [ "$(field state)" = MERGED ] || { say "NOT MERGED (gh exit $RC)"; exit 1; }
 SHA="$(gh pr view "$PR" --json mergeCommit -q .mergeCommit.oid)"

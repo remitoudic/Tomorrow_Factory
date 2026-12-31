@@ -268,14 +268,15 @@ case "$ACTION" in
     mv -f "$COMMENT" "$RD/comment.md"
     say "REVIEW POSTED on PR #$PR ($RESULT)"
     case "$RESULT" in
-      approved) set_review_status "$MAIN" "$HEAD_SHA" success "Approved" || true ;;
-      accepted) set_review_status "$MAIN" "$HEAD_SHA" success "Finished, open remarks accepted" || true ;;
-      rejected)
-        for try in 1 2 3; do
-          if set_review_status "$MAIN" "$HEAD_SHA" failure "Changes needed"; then exit 0; fi
-          [ "$try" = 3 ] || sleep 1
-        done
-        die "the review is withdrawn on PR #$PR, but its status on GitHub is not. If a rule requires the status, GitHub can still allow the merge. Run the command again" ;;
+      rejected) ;;
+      *)
+        if [ "$RESULT" = approved ]; then TEXT="Approved"; else TEXT="Finished, open remarks accepted"; fi
+        set_review_status "$MAIN" "$HEAD_SHA" success "$TEXT" || exit 0
+        # Someone can have withdrawn it on another machine in the meantime.
+        [ "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" = rejected ] || exit 0
+        warn "the review was withdrawn in the meantime" ;;
     esac
+    withdraw_status "$MAIN" "$HEAD_SHA" "$ID" \
+      || die "the review is withdrawn on PR #$PR, but its status on GitHub is not. If a rule requires the status, GitHub can still allow the merge. Run the command again with --reject"
     ;;
 esac

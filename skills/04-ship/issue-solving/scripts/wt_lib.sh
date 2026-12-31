@@ -161,7 +161,7 @@ run_stack() {
   local rc refused
   # The guard is found through PATH, so it cannot check a full path. Only the program of a
   # command counts (after VAR=value, sudo, env, or exec), not a folder named docker.
-  if printf '%s\n' "$2" | grep -qE '(^|[;&|(])[[:space:]]*(([A-Za-z_]+=[^[:space:]]*|sudo|env|exec)[[:space:]]+)*[^[:space:]=]*/docker(-compose[[:space:]]|[[:space:]]+(compose|-))'; then
+  if grep -qE '(^|[;&|(])[[:space:]]*(([A-Za-z_]+=[^[:space:]]*|sudo|env|exec)[[:space:]]+)*[^[:space:]=]*/docker(-compose[[:space:]]|[[:space:]]+(compose|-))' <<< "$2"; then
     warn "refused a stack command, because it calls Docker with a full path: $2"
     return 97
   fi

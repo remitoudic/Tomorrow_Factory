@@ -123,7 +123,7 @@ else
 fi
 
 # 5. Preflight
-if PRE="$("$SK/wt_preflight.sh" "$ID" --pr "$PR" 2>&1)" && printf '%s\n' "$PRE" | grep -q 'PREFLIGHT OK'; then
+if PRE="$("$SK/wt_preflight.sh" "$ID" --pr "$PR" 2>&1)" && grep -q 'PREFLIGHT OK' <<< "$PRE"; then
   ok "preflight"
 else
   gate PREFLIGHT "see details below"

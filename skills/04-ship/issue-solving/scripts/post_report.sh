@@ -121,6 +121,16 @@ else
   URL="$(gh issue comment "$NUM" -R "$REPO" --body-file "$B" "${args[@]}")"
 fi
 echo "$URL"
+if [ "${POST_REPORT_SKIP_GIT:-0}" != 1 ]; then
+  # The report is a new commit, so the result of the independent review is set on it again.
+  (
+    # shellcheck disable=SC1091
+    . "$HERE/wt_lib.sh"
+    wt_init ""
+    PR="$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number // empty' 2>/dev/null)"
+    [ -z "$PR" ] || publish_review "$MAIN" "$PR" "$(git rev-parse "origin/$BRANCH")" "$ID"
+  ) || true
+fi
 
 CID="${URL##*issuecomment-}"
 case "$CID" in ''|*[!0-9]*) CID="${EXISTING_ID:-}" ;; esac

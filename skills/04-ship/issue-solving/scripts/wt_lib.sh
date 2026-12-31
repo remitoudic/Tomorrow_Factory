@@ -288,3 +288,22 @@ restore_other_testing_files() {
 $(git -C "$wt" -c core.quotePath=false diff --name-only -- docs/testing 2>/dev/null || true)
 EOF
 }
+
+# set_review_status <repo> <commit> <success|failure> <text>: shows the review result on GitHub as
+# the commit status "independent-review", so that a rule of the repository can require it.
+set_review_status() {
+  (cd "$1" && gh api "repos/{owner}/{repo}/statuses/$2" -f state="$3" -f context=independent-review \
+    -f description="${4:0:130}" >/dev/null 2>&1 </dev/null) \
+    || { warn "could not set the status independent-review on GitHub; the posted review stays valid"; return 1; }
+}
+
+# publish_review <repo> <pr> <commit> <id>: sets the status from the newest posted review. Without
+# a review of this code nothing is set, and a rule that requires the status blocks the merge.
+publish_review() {
+  case "$(review_status "$@")" in
+    approved) set_review_status "$1" "$3" success "Approved" ;;
+    accepted) set_review_status "$1" "$3" success "Finished, open remarks accepted" ;;
+    rejected) set_review_status "$1" "$3" failure "Changes needed" ;;
+    unknown) warn "could not read the independent review, so its status is not set"; return 1 ;;
+  esac
+}

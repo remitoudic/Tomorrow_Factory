@@ -111,17 +111,20 @@ echo "VERDICT: approve" > "$TMP/r2"; review --add helper gpt-6 "$TMP/r2"; eq "--
 review --add self "Claude Opus 5" "$TMP/r2"; eq "--add by the author's model: refused" "$rc" 1; has "  and says why" "$out" "wrote the code"
 review --post "$TMP/sum.md"; eq "post with changes needed: refused" "$rc" 1; has "  and says why" "$out" "--accept"
 review --post "$TMP/sum.md" --accept "ELEVEN is required"; eq "post with a reason: exit 0" "$rc" 0
-body="$(cat "$RD/comment.md")"; has "comment: marker" "$body" "result=accepted -->"; has "comment: reason" "$body" "ELEVEN is required"
+body="$(cat "$RD/comment.md")"; last_status() { tail -n 1 "$TMP/gh/statuses" 2>/dev/null; }
+head_sha="$(git -C "$WT" rev-parse HEAD)"; eq "status: accepted remarks" "$(last_status)" "$head_sha -f state=success -f context=independent-review -f description=Finished, open remarks accepted"
+rm "$TMP/gh/statuses"; touch "$TMP/gh/statuses.err"; review --post "$TMP/sum.md" --accept "ELEVEN is required"; eq "status refused: the post is still valid" "$rc" 0; has "  and says so" "$out" "could not set the status independent-review"; rm "$TMP/gh/statuses.err"
+has "comment: marker" "$body" "result=accepted -->"; has "comment: reason" "$body" "ELEVEN is required"
 has "comment: summary" "$body" "Checked everything."; hasnt "comment: no tool names" "$body" "helper"; has "comment: independence" "$body" "1 of 1 reviews by another model than the one that wrote the code, 1 of them by a model of another company"
 echo "Generated with Claude Code" > "$TMP/ad.md"; review --post "$TMP/ad.md" --accept x; eq "AI footer in the summary: refused" "$rc" 1
 
 for a in READ TRIAGE; do access $a; rm -f "$RD/comment.md"; review --post "$TMP/sum.md" --reject; eq "withdraw with $a access: refused" "$rc" 1; has "  and says why" "$out" "cannot write to this repository"; ok "  and nothing is posted" test ! -f "$RD/comment.md"; done
 echo '{"viewerPermission":null}' > "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "withdraw by an app: refused" "$rc" 1; has "  and says why" "$out" "cannot write to this repository"
 rm "$TMP/gh/repo-view.json"; review --post "$TMP/sum.md" --reject; eq "own access not known: refused" "$rc" 1; has "  and says why" "$out" "could not check your access"; ok "  and nothing is posted" test ! -f "$RD/comment.md"
-ok "a refused withdrawal leaves no mark" test ! -f "$RD/withdrawn"
+ok "a refused withdrawal leaves no mark" test ! -f "$RD/withdrawn"; ok "a refused withdrawal sets no status" test ! -f "$TMP/gh/statuses"
 access ADMIN
 review --post "$TMP/ad.md" --reject; eq "withdraw with an invalid summary: refused" "$rc" 1; ok "  and leaves no mark" test ! -f "$RD/withdrawn"
-review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
+review --post "$TMP/sum.md" --reject; eq "withdraw: exit 0" "$rc" 0; has "status: withdrawal" "$(last_status)" "$head_sha -f state=failure"; has "withdraw: marker" "$(cat "$RD/comment.md")" "commit=$(git -C "$WT" rev-parse HEAD) result=rejected -->"
 
 # Two rounds at once.
 FACTORY_REVIEWERS=wait FACTORY_REVIEWER_WAIT_CMD='touch started; sleep 2; echo "VERDICT: approve"' PATH="$NOTOOLS" "$REVIEW" 9 --author "Claude Opus" --repo "$APP" > "$TMP/first" 2>&1 & first=$!
@@ -178,7 +181,7 @@ has "bundle: other files in docs/testing" "$(cat "$RD/bundle/change.diff")" "+to
 review; ok "round without a code change: keeps the reviews before" test -s "$RD/bundle/previous.md"
 has "later round: prompt" "$(cat "$RD/bundle/prompt.md")" "This is a later round"
 review --post "$TMP/sum.md"; has "post: refused when the push is missing" "$( printf '{"headRefOid":"abc"}' > "$TMP/gh/pr-view.json"; review --post "$TMP/sum.md"; echo "$out")" "push first"
-eq "post: approved" "$rc" 0; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
+eq "post: approved" "$rc" 0; eq "status: approved" "$(last_status)" "$(git -C "$WT" rev-parse HEAD) -f state=success -f context=independent-review -f description=Approved"; has "comment: approved" "$(cat "$RD/comment.md")" "result=approved -->"
 echo keep > "$RD/comment.md"; pr; mv "$TMP/gh/pr-comment.json" "$TMP/w"; review --post "$TMP/sum.md"; eq "post fails: exit 1" "$rc" 1; eq "post fails: last comment is kept" "$(cat "$RD/comment.md")" keep; mv "$TMP/w" "$TMP/gh/pr-comment.json"
 review --post "$TMP/sum.md" --reject; has "withdraw after an approval: posted" "$out" "REVIEW POSTED"; eq "own comment files are removed" "$(find "$RD" -name 'comment.*.md')" ""
 (cd "$WT" && FACTORY_STATE_ROOT=.git/relative-state PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" --reject >/dev/null 2>&1; FACTORY_STATE_ROOT=.git/relative-state FACTORY_REVIEWERS=claude PATH="$NOTOOLS" "$REVIEW" 9 --author human >/dev/null 2>&1; FACTORY_STATE_ROOT=.git/relative-state PATH="$NOTOOLS" "$REVIEW" 9 --post "$TMP/sum.md" > "$TMP/rel" 2>&1); has "relative state folder: approval after a withdrawal" "$(cat "$TMP/rel")" "REVIEW POSTED"
@@ -207,4 +210,37 @@ printf '%s\n' "$before" | sed '28s/same/new/' > "$WT/same.txt"; amend move2
 echo more >> "$APP/README"; commit "$APP" third; git -C "$APP" push -q origin main; git -C "$WT" rebase -q origin/main 2>/dev/null || git -C "$WT" rebase --abort
 other "change moved to a similar place, and a rebase"
 at=0123456789012345678901234567890123456789; other "unknown commit"
+
+# Release a pull request without a review.
+cat > "$TMP/gh/pr-view.json" <<'EOF'
+{"state":"OPEN","headRefOid":"0123456789012345678901234567890123456789","title":"Fix a typo\u001b[2J","url":"https://github.com/example/repo/pull/7","author":{"login":"someone"},"additions":1,"deletions":1,"changedFiles":1,"files":[{"path":"README.md"}]}
+EOF
+cat > "$TMP/terminal.py" <<'EOF'
+import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[2], sys.argv[2:])
+os.write(fd, (sys.argv[1] + "\n").encode())
+data = b""
+while True:
+    try:
+        part = os.read(fd, 4096)
+    except OSError:
+        break
+    if not part:
+        break
+    data += part
+sys.stdout.write(data.decode(errors="replace"))
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) if hasattr(os, "waitstatus_to_exitcode") else os.waitpid(pid, 0)[1] >> 8)
+EOF
+release() { rm -f "$TMP/gh/statuses"; out="$(PATH="$NOTOOLS" python3 "$TMP/terminal.py" "$1" "$REVIEW" --release 7 --reason "typo" --repo "$APP" 2>&1)"; rc=$?; }
+refused() { eq "release, $1: refused" "$rc" 1; has "  and says why" "$out" "$2"; ok "  and sets no status" test ! -f "$TMP/gh/statuses"; }
+release 7; eq "release: exit 0" "$rc" 0; has "release: shows the file" "$out" "README.md"; hasnt "release: no control characters" "$out" "$(printf '\033')"
+eq "release: status for the shown commit" "$(last_status)" "0123456789012345678901234567890123456789 -f state=success -f context=independent-review -f description=Released without a review: typo"
+release y; refused "other answer" "not released"
+access WRITE; release 7; refused "no administrator" "only an administrator"; access ADMIN
+rm -f "$TMP/gh/statuses"; out="$(echo 7 | PATH="$NOTOOLS" "$REVIEW" --release 7 --reason typo --repo "$APP" 2>&1)"; rc=$?; refused "without a terminal" "only a person can release"
+out="$(PATH="$NOTOOLS" "$REVIEW" --release 7 --repo "$APP" 2>&1)"; rc=$?; refused "without a reason" "requires --reason"
+out="$(PATH="$NOTOOLS" "$REVIEW" --release x7 --reason typo --repo "$APP" 2>&1)"; rc=$?; refused "no number" "not a pull request number"
+jq '.state = "MERGED"' "$TMP/gh/pr-view.json" > "$TMP/w" && mv "$TMP/w" "$TMP/gh/pr-view.json"; release 7; refused "merged already" "is not open"
 finish

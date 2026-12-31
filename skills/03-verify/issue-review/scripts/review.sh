@@ -8,6 +8,8 @@
 #                                               add a review that was written without this script
 #   review.sh <issue-id> --post <summary-file> [--accept <reason> | --reject]
 #                                               post the result on the pull request
+#   review.sh --release <pr> --reason <text>    let the owner merge a small pull request without a
+#                                               review. Only for a person, in a terminal
 #   review.sh --list                            show the reviewers on this machine
 #   All of them take --repo <path>.
 #
@@ -30,7 +32,7 @@ done
 # shellcheck disable=SC1090
 . "$SK/wt_lib.sh"
 
-ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REJECT=0 AUTHOR="" MODEL="" REPO_ARG=""
+ID="" ACTION=run FOCUS="" NAME="" FILE="" ACCEPT="" REJECT=0 AUTHOR="" MODEL="" REPO_ARG="" REASON=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --focus) shift; FOCUS="${1:?--focus requires a text}" ;;
@@ -41,15 +43,21 @@ while [ $# -gt 0 ]; do
     --post) ACTION=post; shift; FILE="${1:?--post requires a summary file}" ;;
     --accept) shift; ACCEPT="${1:?--accept requires a reason}" ;;
     --reject) REJECT=1 ;;
+    --release) ACTION=release; shift; PR="${1:?--release requires a pull request number}" ;;
+    --reason) shift; REASON="${1:?--reason requires a text}" ;;
     --list) ACTION=list ;;
     --repo) shift; REPO_ARG="${1:?--repo requires a path}" ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     -*) die "unknown flag $1" ;;
     *) [ -z "$ID" ] || die "only one issue at a time"; ID="$1" ;;
   esac
   shift
 done
-if [ "$ACTION" != list ]; then
+if [ "$ACTION" = release ]; then
+  [ -z "$ID" ] || die "--release takes a pull request, not an issue"
+  case "$PR" in *[!0-9]*) die "not a pull request number: $PR" ;; esac
+  case "$REASON" in *[A-Za-z]*) ;; *) die "--release requires --reason <text>" ;; esac
+elif [ "$ACTION" != list ]; then
   [ -n "$ID" ] || die "usage: review.sh <issue-id> [--focus <text>] [--repo <path>]"
   check_id "$ID"
 fi
@@ -66,6 +74,31 @@ fi
 wt_init "$REPO_ARG"
 if [ "$ACTION" = list ]; then exec python3 "$REVIEW_DIR/run_reviewers.py" list; fi
 cd "$MAIN"
+# The gate only counts results of people who can write to the repository. can_write does not
+# work here: GitHub only answers it for people who can write. For an app the value is empty.
+own_access() {
+  ACCESS="$(gh repo view --json viewerPermission -q '.viewerPermission // "NONE"' 2>/dev/null)" \
+    || die "could not check your access to this repository, so nothing was posted; check 'gh auth status' and try again"
+}
+if [ "$ACTION" = release ]; then
+  # Agents use the account of the owner, so the command also needs a person at a terminal.
+  [ -t 0 ] && [ -t 1 ] || die "only a person can release a pull request, in a terminal; an agent must not do it"
+  own_access
+  [ "$ACCESS" = ADMIN ] || die "only an administrator of the repository can release a pull request"
+  # One request, so that the released commit is the one that is shown.
+  INFO="$(gh pr view "$PR" --json state,headRefOid,title,url,author,additions,deletions,changedFiles,files -q '[.state, .headRefOid, "\(.title)", "\(.url)", "By \(.author.login), \(.changedFiles) file(s), +\(.additions) -\(.deletions)", (.files[]? | "  \(.path)")] | map(gsub("[[:cntrl:]]"; "?")) | .[]')" \
+    || die "could not read PR #$PR"
+  { read -r STATE; read -r HEAD_SHA; } <<< "$INFO"
+  [ "$STATE" = OPEN ] || die "PR #$PR is not open"
+  say "$(sed 1,2d <<< "$INFO")"
+  say "Commit $(printf '%.8s' "$HEAD_SHA") can then be merged without an independent review. Look at the change first."
+  printf 'Type the number of the pull request to release it: '
+  read -r ANSWER || ANSWER=""
+  [ "$ANSWER" = "$PR" ] || die "not released"
+  set_review_status "$MAIN" "$HEAD_SHA" success "Released without a review: $REASON" || die "not released"
+  say "RELEASED PR #$PR. A new commit needs a new release."
+  exit 0
+fi
 RD="$(state_dir "$ID")/review"
 # A withdrawal that starts after this point stops this post.
 WITHDRAWN="$(cat "$RD/withdrawn" 2>/dev/null || true)"
@@ -118,10 +151,7 @@ if [ "$REJECT" = 0 ]; then
 fi
 # One post at a time, so that the comments arrive in the right order.
 if [ "$ACTION" = post ]; then
-  # The gate only counts results of people who can write to the repository. can_write does not
-  # work here: GitHub only answers it for people who can write. For an app the value is empty.
-  ACCESS="$(gh repo view --json viewerPermission -q '.viewerPermission // "NONE"' 2>/dev/null)" \
-    || die "could not check your access to this repository, so nothing was posted; check 'gh auth status' and try again"
+  own_access
   case "$ACCESS" in
     ADMIN|MAINTAIN|WRITE) ;;
     *) die "your GitHub account cannot write to this repository, so the result would not count; nothing was posted" ;;
@@ -237,5 +267,10 @@ case "$ACTION" in
     gh pr comment "$PR" --body-file "$COMMENT" || { rm -f "$COMMENT"; die "could not post the review on PR #$PR"; }
     mv -f "$COMMENT" "$RD/comment.md"
     say "REVIEW POSTED on PR #$PR ($RESULT)"
+    case "$RESULT" in
+      approved) set_review_status "$MAIN" "$HEAD_SHA" success "Approved" || true ;;
+      accepted) set_review_status "$MAIN" "$HEAD_SHA" success "Finished, open remarks accepted" || true ;;
+      rejected) set_review_status "$MAIN" "$HEAD_SHA" failure "Changes needed" || true ;;
+    esac
     ;;
 esac

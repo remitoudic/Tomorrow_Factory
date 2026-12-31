@@ -85,7 +85,9 @@ if [ "$(field reviewDecision)" = CHANGES_REQUESTED ]; then gate REVIEW "changes 
 case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
   approved) ok "independent review approved" ;;
   accepted) ok "independent review finished, open remarks accepted on the PR" ;;
-  rejected) gate REVIEW "the independent review asks for changes" ;;
+  rejected)
+    gate REVIEW "the independent review asks for changes"
+    [ "$DRY" = 1 ] || publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID" || true ;;
   outdated) gate REVIEW "the code changed after the independent review; run: factory review $ID" ;;
   missing) gate REVIEW "no independent review on the PR (only results of people with write access count); run: factory review $ID" ;;
   *) gate REVIEW "could not read the independent review" ;;
@@ -201,15 +203,15 @@ if [ "$DRY" = 1 ]; then say "ALL GATES PASS (dry run, nothing merged)"; exit 0; 
 # A check may have started or failed while the other gates ran.
 read_ci
 [ "$CI" = green ] || { gate CHECKS "$CI_MSG"; say "NOT MERGED"; exit 1; }
-# The review may have been withdrawn.
-case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
-  approved|accepted) ;;
-  *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
-esac
-# A rule of the repository can require this status. GitHub may need a moment to see it.
+# A rule of the repository can require the status of the review. GitHub may need a moment to see it.
 TRIES=1
-if set_review_status "$MAIN" "$HEAD_SHA" success "Checked by ship_pr.sh"; then TRIES=3; fi
+if publish_review "$MAIN" "$PR" "$HEAD_SHA" "$ID"; then TRIES=3; fi
 while :; do
+  # The review may have been withdrawn.
+  case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+    approved|accepted) ;;
+    *) gate REVIEW "the independent review changed while the gates ran"; say "NOT MERGED"; exit 1 ;;
+  esac
   gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
   RC=$?
   TRIES=$((TRIES - 1))

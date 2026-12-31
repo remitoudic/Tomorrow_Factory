@@ -299,11 +299,23 @@ set_review_status() {
 
 # publish_review <repo> <pr> <commit> <id>: sets the status from the newest posted review. Without
 # a review of this code nothing is set, and a rule that requires the status blocks the merge.
+# A withdrawal posts its comment before its status. So the review is read again after the status
+# is set: either this sees the withdrawal, or the status of the withdrawal comes later.
 publish_review() {
-  case "$(review_status "$@")" in
-    approved) set_review_status "$1" "$3" success "Approved" ;;
-    accepted) set_review_status "$1" "$3" success "Finished, open remarks accepted" ;;
-    rejected) set_review_status "$1" "$3" failure "Changes needed" ;;
-    unknown) warn "could not read the independent review, so its status is not set"; return 1 ;;
-  esac
+  local now shown=""
+  while :; do
+    now="$(review_status "$@")"
+    [ "$now" != "$shown" ] || return 0
+    case "$now" in
+      approved) set_review_status "$1" "$3" success "Approved" || return 1 ;;
+      accepted) set_review_status "$1" "$3" success "Finished, open remarks accepted" || return 1 ;;
+      rejected) set_review_status "$1" "$3" failure "Changes needed" || return 1 ;;
+      unknown)
+        # A status that was just set cannot be confirmed, so it must not stay.
+        [ -z "$shown" ] || set_review_status "$1" "$3" failure "The review could not be read again" || true
+        warn "could not read the independent review"; return 1 ;;
+      *) [ -z "$shown" ] || set_review_status "$1" "$3" failure "No review of this code"; return 0 ;;
+    esac
+    shown="$now"
+  done
 }

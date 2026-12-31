@@ -111,7 +111,9 @@ echo "VERDICT: approve" > "$TMP/r2"; review --add helper gpt-6 "$TMP/r2"; eq "--
 review --add self "Claude Opus 5" "$TMP/r2"; eq "--add by the author's model: refused" "$rc" 1; has "  and says why" "$out" "wrote the code"
 review --post "$TMP/sum.md"; eq "post with changes needed: refused" "$rc" 1; has "  and says why" "$out" "--accept"
 review --post "$TMP/sum.md" --accept "ELEVEN is required"; eq "post with a reason: exit 0" "$rc" 0
-body="$(cat "$RD/comment.md")"; last_status() { tail -n 1 "$TMP/gh/statuses" 2>/dev/null; }
+body="$(cat "$RD/comment.md")"; touch "$TMP/gh/statuses.err"; review --post "$TMP/sum.md" --reject; eq "withdrawal without its status: exit 1" "$rc" 1; has "  and says why" "$out" "GitHub can still allow the merge"; ok "  and is posted" grep -q "result=rejected" "$RD/comment.md"; rm "$TMP/gh/statuses.err" "$RD/withdrawn"
+review --post "$TMP/sum.md" --accept "ELEVEN is required"
+last_status() { tail -n 1 "$TMP/gh/statuses" 2>/dev/null; }
 head_sha="$(git -C "$WT" rev-parse HEAD)"; eq "status: accepted remarks" "$(last_status)" "$head_sha -f state=success -f context=independent-review -f description=Finished, open remarks accepted"
 rm "$TMP/gh/statuses"; touch "$TMP/gh/statuses.err"; review --post "$TMP/sum.md" --accept "ELEVEN is required"; eq "status refused: the post is still valid" "$rc" 0; has "  and says so" "$out" "could not set the status independent-review"; rm "$TMP/gh/statuses.err"
 has "comment: marker" "$body" "result=accepted -->"; has "comment: reason" "$body" "ELEVEN is required"

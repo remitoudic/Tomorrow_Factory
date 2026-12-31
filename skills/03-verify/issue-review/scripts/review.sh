@@ -272,9 +272,13 @@ case "$ACTION" in
       *)
         if [ "$RESULT" = approved ]; then TEXT="Approved"; else TEXT="Finished, open remarks accepted"; fi
         set_review_status "$MAIN" "$HEAD_SHA" success "$TEXT" || exit 0
-        # Someone can have withdrawn it on another machine in the meantime.
-        [ "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" = rejected ] || exit 0
-        warn "the review was withdrawn in the meantime" ;;
+        # Someone can have withdrawn it on another machine in the meantime. "missing" only means that
+        # GitHub does not show the new comment yet.
+        case "$(review_status "$MAIN" "$PR" "$HEAD_SHA" "$ID")" in
+          rejected) warn "the review was withdrawn in the meantime" ;;
+          unknown) warn "could not read the review again, so its status is set to failure; post it again" ;;
+          *) exit 0 ;;
+        esac ;;
     esac
     withdraw_status "$MAIN" "$HEAD_SHA" "$ID" \
       || die "the review is withdrawn on PR #$PR, but its status on GitHub is not. If a rule requires the status, GitHub can still allow the merge. Run the command again with --reject"

@@ -220,6 +220,9 @@ printf 'jq %s "%s" > "%s" && cp "%s" "%s"\n' "'.comments = [{author: {login: \"a
 rm -f "$TMP/gh/statuses"; review --post "$TMP/sum.md"; eq "withdrawn on another machine: exit 0" "$rc" 0; has "  and says so" "$out" "was withdrawn in the meantime"
 has "  and the status is failure" "$(grep "^$new" "$TMP/gh/statuses" | tail -n 1)" "state=failure"
 has "  also on the commit before with the same code" "$(cat "$TMP/gh/statuses")" "$same -f state=failure"; hasnt "  but not on other code" "$(cat "$TMP/gh/statuses")" "$other"
+pr; echo "touch '$TMP/gh/pr-view.json'; echo '{\"comments\":[{\"author\":{\"login\":\"nobody\"},\"body\":\"<!-- factory-review commit=$new result=rejected -->\"}]}' > '$TMP/gh/pr-view.json'" > "$TMP/gh/on-status"
+rm "$TMP/gh/statuses"; review --post "$TMP/sum.md"; has "review cannot be read again: says so" "$out" "could not read the review again"; has "  and the status is failure" "$(grep "^$new" "$TMP/gh/statuses" | tail -n 1)" "state=failure"
+rm "$TMP/gh/statuses"; pr; review --post "$TMP/sum.md"; has "posted again: success" "$(last_status)" "$new -f state=success"
 
 # Release a pull request without a review.
 cat > "$TMP/gh/pr-view.json" <<'EOF'

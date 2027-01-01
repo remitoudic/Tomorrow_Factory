@@ -4,7 +4,7 @@
 
 You describe what you need: a new feature, or a bug to fix. The factory helps turn that request into a clear plan, builds it, tests it, and prepares it for release. People set the goals and make the important decisions.
 
-> **New here?** The first half of this page needs no technical knowledge. To install the factory, go to [Setup for developers](#setup-for-developers).
+> **New here?** Read the [User Guide](./docs/USER_GUIDE.md): why and how to use the factory, without technical knowledge. To install the factory, go to [Setup for developers](#setup-for-developers).
 
 ---
 
@@ -177,6 +177,7 @@ Tomorrow_Factory/
 ├── .sync-aliases                    # Legacy/alternate skill name aliases
 ├── .sync-ignore                     # Per-agent skill exclusion rules
 ├── docs/
+│   ├── USER_GUIDE.md                # Why and how to use the factory, without technical knowledge
 │   └── ARCHITECTURE.md              # Stage contracts, worktree model, and extension hooks
 ├── scripts/
 │   ├── factory                      # Unified CLI wrapper installed by sync_skills.sh
